@@ -14,6 +14,7 @@ struct PetDuoChecks {
         precondition(!settings.isPetHidden)
         precondition(settings.serverURL == PairSettings.defaultServerURL)
         precondition(StatusIcon.make()?.isTemplate == true)
+        precondition(StatusIcon.make()?.size == NSSize(width: 24, height: 20))
         print("PASS default service and template menu icon")
         precondition(settings.roomCode.count == 32)
         precondition(settings.roomCode == PairSettings(defaults: defaults).roomCode)
