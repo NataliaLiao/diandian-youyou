@@ -1,0 +1,3 @@
+release: none
+acceptance:
+  health_path: /health

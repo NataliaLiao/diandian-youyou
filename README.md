@@ -44,7 +44,7 @@ gh auth login --hostname github.com
 
 ## 双机配对与同步服务（v1.1）
 
-GitHub 负责安装包，不是同步服务器。公网使用 HTTPS / WSS 服务根地址；服务尚待账号授权后部署，不能使用示例域名。
+GitHub 负责安装包，不是同步服务器。公网使用 HTTPS / WSS 服务根地址。PocketBay 已创建运行中的服务 `https://diandian-youyou.pocketbay.app`，但截至 2026-12-14 公网 WebSocket 验收未通过，暂不能作为可用桌宠同步地址。
 
 两台电脑都升级 v1.1 后：
 
@@ -66,7 +66,27 @@ GitHub 负责安装包，不是同步服务器。公网使用 HTTPS / WSS 服务
 
 服务端持久化角色绑定和撤销记录；即使旧电脑当时离线，之后上线也会被拒绝。两台原有设备都无法访问且没有有效换机码时，不能绕过授权恢复原角色；需要双方建立新房间。
 
-### 本地验证和部署
+### PocketBay 部署
+
+**当前阻塞（2026-12-14）**：部署 `19543`（项目 `4429`）的 HTTP 健康、绑定和换机接口正常；公网 WebSocket 请求在进入应用前被拒绝。服务器协议诊断明确为 `duplicate_host_header`。需要平台保证升级转发请求只有一个 `Host` 请求头，并保留 `Connection: Upgrade`、`Upgrade: websocket` 和 `Authorization`。不要放宽 HTTP 解析器去接受歧义请求。
+
+已实际验证 `/data` 跨版本持久化：部署 `19542` 创建的设备绑定和撤销记录，在 `19543` 替换容器后仍生效。平台未执行表结构验收；此结论来自合成测试房间的业务验证。
+
+平台修复后，运行 `.build/checks/SyncIntegration https://diandian-youyou.pocketbay.app` 验证完整流程，全部通过后才将该地址标为可用。该测试创建隔离的随机测试房间，不读取真实配对信息。
+
+整个仓库上传为一个项目。根目录 `main.py` 运行可移植同步服务，根目录 `requirements.txt` 声明依赖；macOS 原生桌宠继续下载安装使用，不是网页前端。
+
+PocketBay 注入 `PORT` 和 `POCKETBAY_DATA_DIR=/data`；服务监听 `0.0.0.0`，SQLite 文件固定为 `/data/petduo.sqlite`，由应用启动时创建结构。必须保留整个持久卷，单进程运行，不能扩为多副本。
+
+```bash
+pip install -r requirements.txt
+python main.py
+python Tests/test-pocketbay.py
+```
+
+应用不输出房间标识、设备凭据或纸条内容；TLS 由平台终止，同一个域名承载 HTTPS 与 WSS。详见 `server/pocketbay/README.md`。
+
+### Cloudflare 备用部署与测试
 
 新版以 Cloudflare SQLite Durable Object 为统一服务端，使用可休眠 WebSocket，减少空闲资源消耗。旧 Node 中继仍保留供 v1.0 本地实验，不支持新协议，也不要对公网开放。
 
