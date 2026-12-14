@@ -1,0 +1,54 @@
+name: Build release (manual, consumes private Actions quota)
+
+# Local publishing is the default. Run this only after checking Actions billing.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without v (for example 1.0.1)
+        required: true
+      confirm_billing:
+        description: I checked private-repository Actions quota and possible charges
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: inputs.confirm_billing
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      APP_VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate version and require a fresh tag
+        run: |
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          ! git rev-parse --verify "refs/tags/v$APP_VERSION"
+      - name: Tests
+        run: |
+          ./scripts/test.sh
+      - name: Build both architectures
+        run: scripts/build-app.sh --universal
+      - name: Publish complete release
+        run: |
+          TAG="v$APP_VERSION"
+          git tag "$TAG"
+          git push origin "$TAG"
+          ASSETS=(dist/PetDuo-macOS-universal.zip dist/SHA256SUMS.txt dist/install.sh)
+          if [[ -f dist/点点与悠悠.dmg ]]; then ASSETS+=(dist/点点与悠悠.dmg); fi
+          gh release create "$TAG" --verify-tag --draft --title "点点与悠悠 $TAG" \
+            --notes "macOS 13+；Apple Silicon / Intel。首次打开请查看 README。" \
+            "${ASSETS[@]}"
+          gh release edit "$TAG" --draft=false --latest

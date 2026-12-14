@@ -1,0 +1,286 @@
+{
+  "siamese": {
+    "idle": {
+      "frames": [
+        "cat_idle_1.png",
+        "cat_idle_2.png",
+        "cat_idle_3.png",
+        "cat_idle_4.png",
+        "cat_idle_5.png",
+        "cat_idle_6.png"
+      ],
+      "durationsMs": [
+        600,
+        260,
+        140,
+        120,
+        140,
+        540
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "walk": {
+      "frames": [
+        "cat_walk_1.png",
+        "cat_walk_2.png",
+        "cat_walk_3.png",
+        "cat_walk_4.png"
+      ],
+      "durationsMs": [
+        160,
+        160,
+        160,
+        160
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "happy": {
+      "frames": [
+        "cat_happy_1.png",
+        "cat_happy_2.png",
+        "cat_happy_3.png",
+        "cat_happy_4.png"
+      ],
+      "durationsMs": [
+        180,
+        180,
+        180,
+        180
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "poked": {
+      "frames": [
+        "cat_poked_1.png",
+        "cat_poked_2.png",
+        "cat_poked_3.png",
+        "cat_poked_4.png"
+      ],
+      "durationsMs": [
+        100,
+        100,
+        160,
+        500
+      ],
+      "loop": false,
+      "scale": 1.24,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "eat": {
+      "frames": [
+        "cat_eat_1.png",
+        "cat_eat_2.png"
+      ],
+      "durationsMs": [
+        400,
+        500
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "play": {
+      "frames": [
+        "cat_play_1.png",
+        "cat_play_2.png"
+      ],
+      "durationsMs": [
+        350,
+        350
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "drag": {
+      "frames": [
+        "cat_drag_1.png",
+        "cat_drag_2.png",
+        "cat_drag_3.png",
+        "cat_drag_4.png"
+      ],
+      "durationsMs": [
+        180,
+        180,
+        180,
+        180
+      ],
+      "loop": true,
+      "scale": 1.24,
+      "anchorX": 0.5,
+      "anchorY": 0.2
+    },
+    "sleep": {
+      "frames": [
+        "cat_sleep_1.png",
+        "cat_sleep_2.png",
+        "cat_sleep_3.png",
+        "cat_sleep_4.png"
+      ],
+      "durationsMs": [
+        800,
+        800,
+        900,
+        800
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    }
+  },
+  "westie": {
+    "idle": {
+      "frames": [
+        "dog_idle_1.png",
+        "dog_idle_2.png",
+        "dog_idle_3.png",
+        "dog_idle_4.png",
+        "dog_idle_5.png",
+        "dog_idle_6.png"
+      ],
+      "durationsMs": [
+        600,
+        260,
+        140,
+        120,
+        140,
+        540
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "walk": {
+      "frames": [
+        "dog_walk_1.png",
+        "dog_walk_2.png",
+        "dog_walk_3.png",
+        "dog_walk_2.png"
+      ],
+      "durationsMs": [
+        160,
+        160,
+        160,
+        160
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "happy": {
+      "frames": [
+        "dog_happy_1.png",
+        "dog_happy_2.png",
+        "dog_happy_3.png",
+        "dog_happy_4.png"
+      ],
+      "durationsMs": [
+        180,
+        180,
+        180,
+        180
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "poked": {
+      "frames": [
+        "dog_poked_1.png",
+        "dog_poked_2.png",
+        "dog_poked_3.png",
+        "dog_poked_4.png"
+      ],
+      "durationsMs": [
+        100,
+        100,
+        160,
+        500
+      ],
+      "loop": false,
+      "scale": 1.49,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "eat": {
+      "frames": [
+        "dog_eat_1.png",
+        "dog_eat_2.png"
+      ],
+      "durationsMs": [
+        400,
+        500
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "play": {
+      "frames": [
+        "dog_play_1.png",
+        "dog_play_2.png"
+      ],
+      "durationsMs": [
+        350,
+        350
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    },
+    "drag": {
+      "frames": [
+        "dog_drag_1.png",
+        "dog_drag_2.png",
+        "dog_drag_3.png",
+        "dog_drag_4.png"
+      ],
+      "durationsMs": [
+        180,
+        180,
+        180,
+        180
+      ],
+      "loop": true,
+      "scale": 1.18,
+      "anchorX": 0.5,
+      "anchorY": 0.2
+    },
+    "sleep": {
+      "frames": [
+        "dog_sleep_1.png",
+        "dog_sleep_2.png",
+        "dog_sleep_3.png",
+        "dog_sleep_4.png"
+      ],
+      "durationsMs": [
+        800,
+        800,
+        900,
+        800
+      ],
+      "loop": true,
+      "scale": 1.0,
+      "anchorX": 0.5,
+      "anchorY": 0.9
+    }
+  }
+}
