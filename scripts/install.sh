@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Private releases use the current user's GitHub CLI login. No token is saved here.
+# Public releases: only macOS built-in tools are needed; no GitHub login or token.
 REPO="tomato-tmd/diandian-youyou"
 APP_NAME="点点与悠悠"
 ASSET_NAME="PetDuo-macOS-universal.zip"
@@ -58,11 +58,18 @@ case "$MODE" in
   install|update|upgrade) ;;
   *) fail "用法：petduo [install|update|version]" ;;
 esac
-command -v gh >/dev/null || fail "请先安装 GitHub CLI (gh)，再运行 gh auth login。"
-gh auth status --active --hostname github.com >/dev/null 2>&1 || fail "请先运行 gh auth login，并使用有仓库访问权限的账号。"
+command -v curl >/dev/null || fail "未找到系统 curl。"
+download() {
+  # -q must be first: ignore user curlrc so credentials aren't implicitly attached.
+  curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 180 "$@"
+}
 
 printf '正在检查 %s 的发布版本…\n' "$REPO"
-TAG="$(gh release view --repo "$REPO" --json tagName --jq .tagName)" || fail "无法读取私有仓库发布。请确认账号权限和网络。"
+LATEST_URL="$(download --output /dev/null --write-out '%{url_effective}' "https://github.com/$REPO/releases/latest")" || fail "无法读取公开发布，请检查网络后重试。"
+TAG_PREFIX="https://github.com/$REPO/releases/tag/"
+[[ "$LATEST_URL" == "$TAG_PREFIX"* ]] || fail "发布地址不符合预期，已停止安装。"
+TAG="${LATEST_URL#"$TAG_PREFIX"}"
 [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "不支持的版本号：$TAG"
 VERSION="${TAG#v}"
 if [[ "$MODE" != install && "$(local_version)" == "$VERSION" ]]; then
@@ -71,8 +78,9 @@ if [[ "$MODE" != install && "$(local_version)" == "$VERSION" ]]; then
 fi
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/petduo-download.XXXXXX")"
-gh release download "$TAG" --repo "$REPO" --dir "$TMP_DIR" \
-  --pattern "$ASSET_NAME" --pattern SHA256SUMS.txt --pattern install.sh
+for asset in "$ASSET_NAME" SHA256SUMS.txt install.sh; do
+  download --output "$TMP_DIR/$asset" "https://github.com/$REPO/releases/download/$TAG/$asset"
+done
 for asset in "$ASSET_NAME" install.sh; do
   expected="$(awk -v asset="$asset" '$2 == asset {print $1}' "$TMP_DIR/SHA256SUMS.txt")"
   [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || fail "缺少 $asset 的唯一校验值。"

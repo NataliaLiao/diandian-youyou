@@ -5,7 +5,7 @@ VERSION="${1:-}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '用法：scripts/publish.sh 1.0.1' >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo '请先提交所有修改。' >&2; exit 1; }
 REPO=tomato-tmd/diandian-youyou
-[[ "$(gh repo view "$REPO" --json visibility --jq .visibility)" == PRIVATE ]]
+[[ "$(gh repo view "$REPO" --json visibility --jq .visibility)" == PUBLIC ]]
 TAG="v$VERSION"
 if git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
   echo "版本 $TAG 已存在，请使用新版本号。" >&2

@@ -2,21 +2,17 @@
 
 macOS 13+ 原生双人桌宠：**点点是西高地，悠悠是暹罗猫**。支持 Apple Silicon 和 Intel。
 
-## 安装与更新（私有仓库）
+## 安装与更新（公开仓库，无需 GitHub 登录）
 
-仓库：`tomato-tmd/diandian-youyou`。下载者必须使用自己的 GitHub 账号，并已获得此仓库访问权限。不要共享仓库所有者的 Token。
+仓库：`tomato-tmd/diandian-youyou`。任何人都可下载，不需要仓库授权、GitHub 账号或安装 `gh`。
 
-先安装 GitHub CLI (`gh`)，完成一次登录：
-
-```bash
-gh auth login --hostname github.com
-```
-
-首次安装（一行；下载成功后才执行脚本）：
+首次安装（一行；完整下载成功后才执行脚本）：
 
 ```bash
-(set -e; d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT; gh release download --repo tomato-tmd/diandian-youyou --pattern install.sh --dir "$d"; bash "$d/install.sh")
+(set -e; d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT; curl -q -fL --proto '=https' --proto-redir '=https' https://github.com/tomato-tmd/diandian-youyou/releases/latest/download/install.sh -o "$d/install.sh"; bash "$d/install.sh")
 ```
+
+以前安装过私有仓库版的用户也可运行这条命令，将更新器迁移为免登录版本；不会清除配对或钥匙串凭据。
 
 以后更新（一行，无需重新填写配对信息）：
 
@@ -24,13 +20,13 @@ gh auth login --hostname github.com
 ~/.local/bin/petduo update
 ```
 
-如果 `~/.local/bin` 已加入 PATH，也可使用 `petduo update`。脚本不修改 shell 配置，不把 Token 写入项目或配置文件，使用 `gh` 的登录凭据。
+如果 `~/.local/bin` 已加入 PATH，也可使用 `petduo update`。安装与更新仅使用 macOS 自带工具，不修改 shell 配置，不读取 GitHub Token。
 
 默认安装到 `~/Applications/点点与悠悠.app`；若 `/Applications` 已有同名应用，则更新该位置。安装器会验证 SHA-256、应用标识、版本和代码签名，下载/校验失败不影响旧版，替换失败自动尝试恢复旧版。
 
 安装包使用本地 Ad-hoc 签名，**未进行 Apple 公证**。系统若拦截首次打开，请先确认下载来源，再在「系统设置 → 隐私与安全性」中处理「仍要打开」。安装器不会清除隔离标记或关闭系统安全检查。
 
-也可以登录 GitHub 后，从 Releases 下载 ZIP 并解压 `.app`，拖入「应用程序」（如该版本提供 DMG，也可以使用 DMG）；这种方式不自动安装更新命令。
+也可以直接从 Releases 下载 ZIP 并解压 `.app`，拖入「应用程序」（如该版本提供 DMG，也可以使用 DMG）；这种方式不自动安装更新命令。
 
 ## 使用
 
@@ -138,9 +134,13 @@ npx wrangler deploy
 源码修改并提交后，在 Mac 上发布新版本：
 
 ```bash
-./scripts/publish.sh 1.2.1
+./scripts/publish.sh 1.2.3
 ```
 
-脚本先测试、编译，再推送提交和版本标签，上传完整资产到草稿，最后公开为**私有仓库内可见的 Release**。
+脚本先测试、编译，再推送提交和版本标签，上传完整资产到草稿，最后发布为公开 Release。
 
-GitHub Actions 默认不随 push/tag 自动运行，以免触发私有仓库的构建费用。确需云端构建时，可手动运行 Release 工作流，并确认已检查 Actions 配额和可能费用。不要重复使用已有版本号。
+GitHub Actions 默认不随 push/tag 自动运行，避免意外触发构建。确需云端构建时，可手动运行 Release 工作流，并确认已检查 Actions 配额和可能费用。不要重复使用已有版本号。
+
+## 公开范围
+
+公开内容包括源码、提交历史、宠物资源图片和发布安装包。真实配对数据、纸条与设备凭据不在仓库中；公开仓库不会取消服务端设备认证和配对确认。请勿将邀请信息、配置密钥或数据库提交到 Git。

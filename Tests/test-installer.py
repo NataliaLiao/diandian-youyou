@@ -28,20 +28,27 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("GITHUB_TOKEN", None)
         for key in ("PETDUO_APP_DIR", "PETDUO_CONFIG_DIR", "PETDUO_BIN_DIR"):
             self.env.pop(key, None)
-        self.command("gh", '''#!/bin/bash
+        self.command("gh", "#!/bin/bash\necho 'Installer must not require gh' >&2\nexit 99\n")
+        self.command("curl", '''#!/bin/bash
 set -e
-if [[ "${AUTH_FAIL:-0}" == 1 ]]; then exit 1; fi
-case "$1 $2" in
-  "auth status") exit 0 ;;
-  "release view") echo v1.0.0 ;;
-  "release download")
-    shift 3
-    while [[ $# -gt 0 ]]; do
-      case "$1" in --dir) dest="$2"; shift 2;; *) shift;; esac
-    done
-    cp "$FIXTURE/"* "$dest/"
-    ;;
-  *) exit 2 ;;
+[[ "$1" == -q ]] || exit 90
+if [[ "${DOWNLOAD_FAIL:-0}" == 1 ]]; then exit 22; fi
+url=""; dest=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --output) dest="$2"; shift 2;;
+    --write-out|--proto|--proto-redir|--connect-timeout|--max-time) shift 2;;
+    --fail|--silent|--show-error|--location|-q) shift;;
+    https://*) url="$1";shift;;
+    *) exit 91;;
+  esac
+done
+case "$url" in
+  https://github.com/tomato-tmd/diandian-youyou/releases/latest)
+    printf '%s' "${LATEST_URL:-https://github.com/tomato-tmd/diandian-youyou/releases/tag/v1.0.0}" ;;
+  https://github.com/tomato-tmd/diandian-youyou/releases/download/v1.0.0/*)
+    cp "$FIXTURE/${url##*/}" "$dest" ;;
+  *) exit 92;;
 esac
 ''')
         self.command("pgrep", "#!/bin/bash\nexit 1\n")
@@ -136,11 +143,22 @@ exec /bin/mv "$@"
         self.assertTrue((self.destination / "old-marker").exists())
         self.assertEqual(list(self.destination.parent.glob(".petduo-update.*")), [])
 
-    def test_bad_auth_leaves_old_untouched(self):
+    def test_network_failure_leaves_old_untouched(self):
         self.seed_old()
-        self.env["AUTH_FAIL"] = "1"
+        self.env["DOWNLOAD_FAIL"] = "1"
         self.run_installer("update", success=False)
         self.assertTrue((self.destination / "old-marker").exists())
+
+    def test_untrusted_latest_redirect_is_rejected(self):
+        self.seed_old()
+        self.env["LATEST_URL"] = "https://example.invalid/releases/tag/v1.0.0"
+        self.run_installer("update", success=False)
+        self.assertTrue((self.destination / "old-marker").exists())
+
+    def test_invalid_release_tag_is_rejected(self):
+        self.env["LATEST_URL"] = "https://github.com/tomato-tmd/diandian-youyou/releases/tag/main"
+        self.run_installer(success=False)
+        self.assertFalse(self.destination.exists())
 
     def test_wrong_version_is_rejected(self):
         self.seed_old()
