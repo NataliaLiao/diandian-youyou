@@ -129,7 +129,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         button.title = "🐾"
                     case .connecting:
                         button.title = "🐾…"
-                    case .disconnected:
+                    case .disconnected, .revoked, .blocked:
                         button.title = "🐾"
                     }
                 }

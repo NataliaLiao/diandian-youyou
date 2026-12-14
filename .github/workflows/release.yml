@@ -38,7 +38,9 @@ jobs:
           ! git rev-parse --verify "refs/tags/v$APP_VERSION"
       - name: Tests
         run: |
+          npm ci --prefix server/cloudflare-worker
           ./scripts/test.sh
+          ./scripts/test-sync.sh
       - name: Build both architectures
         run: scripts/build-app.sh --universal
       - name: Publish complete release

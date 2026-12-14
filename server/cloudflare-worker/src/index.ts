@@ -1,236 +1,186 @@
-export interface Env {
-  PAIR_ROOM: DurableObjectNamespace;
-}
-
-type PetId = "siamese" | "westie";
-
-interface PaperNote {
-  id: string;
-  fromPet: PetId;
-  fromName: string;
-  text: string;
-  tag: string;
-  timestamp: number;
-}
-
-interface SyncPayload {
-  text?: string;
-  tag?: string;
-  noteId?: string;
-  reaction?: string;
-  partnerOnline?: boolean;
-  partnerName?: string;
-  visitorPet?: PetId;
-  hostPet?: PetId;
-  pendingNotes?: PaperNote[];
-}
-
-interface SyncEnvelope {
-  type: string;
-  pet?: PetId;
-  senderName?: string;
-  payload?: SyncPayload;
-  timestamp?: number;
-}
-
-function isValidPet(v: string | null): v is PetId {
-  return v === "siamese" || v === "westie";
-}
-
-function partnerOf(pet: PetId): PetId {
-  return pet === "siamese" ? "westie" : "siamese";
-}
-
-function defaultName(pet: PetId): string {
-  return pet === "siamese" ? "小满" : "阿屿";
-}
+export interface Env { PAIR_ROOM: DurableObjectNamespace }
+type Pet = "siamese" | "westie";
+type Device = { pet: Pet; token_hash: string; generation: number };
+type Session = { pet: Pet; hash: string; generation: number; name: string; count: number; window: number };
+const pets: Pet[] = ["siamese", "westie"];
+const other = (pet: Pet): Pet => pet === "siamese" ? "westie" : "siamese";
+const validPet = (value: unknown): value is Pet => pets.includes(value as Pet);
+const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+const error = (code: string, status = 400) => json({ error: code }, status);
+const hash = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))), x => x.toString(16).padStart(2, "0")).join("");
+const randomCode = () => crypto.randomUUID().replaceAll("-", "").toUpperCase();
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-
-    if (url.pathname === "/" || url.pathname === "/health") {
-      return new Response(
-        JSON.stringify({ ok: true, service: "pet-duo-sync", version: "1.0.0" }),
-        { headers: { "content-type": "application/json; charset=utf-8" } }
-      );
-    }
-
-    const match = url.pathname.match(/^\/room\/([A-Za-z0-9_-]{4,32})$/);
-    if (match) {
-      const roomCode = match[1].toUpperCase();
-      const pet = url.searchParams.get("pet");
-      if (!isValidPet(pet)) {
-        return new Response("Missing valid pet query param (siamese|westie)", { status: 400 });
-      }
-      const id = env.PAIR_ROOM.idFromName(roomCode);
-      const stub = env.PAIR_ROOM.get(id);
-      return stub.fetch(request);
-    }
-
-    return new Response("Not Found", { status: 404 });
-  },
+    if (["/", "/health"].includes(url.pathname)) return json({ ok: true, service: "diandian-youyou-sync", version: "1.1.0", protocol: 2 });
+    const match = /^\/v2\/rooms\/([a-fA-F0-9]{32})\/(bind|transfer|socket)$/.exec(url.pathname);
+    if (!match) return error(url.pathname.startsWith("/room/") ? "upgrade_required" : "not_found", url.pathname.startsWith("/room/") ? 426 : 404);
+    // Never log the room path, Authorization header, bodies, or paper notes.
+    const id = env.PAIR_ROOM.idFromName(match[1].toUpperCase());
+    return env.PAIR_ROOM.get(id).fetch(request);
+  }
 };
 
 export class PairRoom {
   private state: DurableObjectState;
-  private sockets: Map<PetId, { ws: WebSocket; name: string }> = new Map();
-
   constructor(state: DurableObjectState) {
     this.state = state;
+    state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS devices (pet TEXT PRIMARY KEY, token_hash TEXT NOT NULL, generation INTEGER NOT NULL)`);
+    state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS revoked (token_hash TEXT PRIMARY KEY)`);
+    state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS transfers (pet TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires INTEGER NOT NULL, generation INTEGER NOT NULL)`);
+    state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+    state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, target TEXT NOT NULL, value TEXT NOT NULL, created INTEGER NOT NULL)`);
+    state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL)`);
   }
-
+  private device(pet: Pet): Device | undefined {
+    return this.state.storage.sql.exec<Device>("SELECT * FROM devices WHERE pet = ?", pet).toArray()[0];
+  }
+  private active(session: Session): boolean {
+    const current = this.device(session.pet);
+    return current?.token_hash === session.hash && current?.generation === session.generation;
+  }
+  private sockets(pet: Pet): WebSocket[] {
+    return this.state.getWebSockets(pet).filter(ws => {
+      const session = ws.deserializeAttachment() as Session | null;
+      return ws.readyState === 1 && !!session && this.active(session);
+    });
+  }
+  private send(ws: WebSocket, value: unknown) {
+    try { ws.send(JSON.stringify(value)); } catch { /* close handler handles presence */ }
+  }
+  private revokeSockets(pet: Pet, except?: WebSocket) {
+    for (const ws of this.state.getWebSockets(pet)) {
+      if (ws === except) continue;
+      this.send(ws, { type: "device_revoked" });
+      try { ws.close(4001, "device_revoked"); } catch {}
+    }
+  }
+  private limited(): boolean {
+    const window = Math.floor(Date.now() / 60000);
+    const row = this.state.storage.sql.exec<{ window: number; count: number }>("SELECT window, count FROM rate WHERE key = 'auth'").toArray()[0];
+    const count = row?.window === window ? row.count + 1 : 1;
+    this.state.storage.sql.exec("INSERT OR REPLACE INTO rate VALUES ('auth', ?, ?)", window, count);
+    return count > 40;
+  }
   async fetch(request: Request): Promise<Response> {
-    if (request.headers.get("Upgrade") !== "websocket") {
-      return new Response("Expected WebSocket upgrade", { status: 426 });
-    }
-
     const url = new URL(request.url);
-    const petParam = url.searchParams.get("pet");
-    if (!isValidPet(petParam)) {
-      return new Response("Invalid pet", { status: 400 });
-    }
-    const pet: PetId = petParam;
-    const name = (url.searchParams.get("name") || "").trim() || defaultName(pet);
-
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair);
-    server.accept();
-
-    const prev = this.sockets.get(pet);
-    if (prev) {
-      try {
-        prev.ws.close(1000, "replaced");
-      } catch {}
-    }
-
-    this.sockets.set(pet, { ws: server, name });
-
-    server.addEventListener("message", async (evt) => {
-      if (typeof evt.data !== "string") return;
-      await this.handleMessage(pet, name, evt.data);
-    });
-
-    server.addEventListener("close", () => {
-      if (this.sockets.get(pet)?.ws === server) {
-        this.sockets.delete(pet);
-        this.broadcastPresence();
+    const action = url.pathname.split("/").pop();
+    if (action === "socket") {
+      if (this.limited()) return error("rate_limited", 429);
+      const pet = url.searchParams.get("pet");
+      const secret = request.headers.get("Authorization")?.replace(/^Bearer /, "") || "";
+      if (!validPet(pet) || !/^[a-fA-F0-9]{64}$/.test(secret)) return error("device_revoked", 401);
+      const tokenHash = await hash(secret);
+      const current = this.device(pet);
+      if (!current || current.token_hash !== tokenHash) return error("device_revoked", 401);
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return error("upgrade_required", 426);
+      const [client, server] = Object.values(new WebSocketPair());
+      const session: Session = { pet, hash: tokenHash, generation: current.generation, name: (url.searchParams.get("name") || pet).slice(0, 40), count: 0, window: Date.now() };
+      // Duplicate sessions of the SAME credential may reconnect, but the old session cannot mutate state.
+      for (const ws of this.state.getWebSockets(pet)) {
+        this.send(ws, { type: "session_replaced" });
+        try { ws.close(4002, "session_replaced"); } catch {}
       }
-    });
-
-    server.addEventListener("error", () => {
-      if (this.sockets.get(pet)?.ws === server) {
-        this.sockets.delete(pet);
-        this.broadcastPresence();
-      }
-    });
-
-    await this.sendRoomState(pet, server);
-    this.broadcastPresence();
-
-    return new Response(null, { status: 101, webSocket: client });
-  }
-
-  private async sendRoomState(pet: PetId, ws: WebSocket) {
-    const partner = partnerOf(pet);
-    const partnerEntry = this.sockets.get(partner);
-    const notesKey = `pending_notes_${pet}`;
-    const pendingNotes = (await this.state.storage.get<PaperNote[]>(notesKey)) || [];
-    const visit = await this.state.storage.get<{ visitorPet: PetId; hostPet: PetId }>("visit_state");
-
-    const envelope: SyncEnvelope = {
-      type: "room_state",
-      timestamp: Date.now() / 1000,
-      payload: {
-        partnerOnline: Boolean(partnerEntry),
-        partnerName: partnerEntry?.name,
-        visitorPet: visit?.visitorPet,
-        hostPet: visit?.hostPet,
-        pendingNotes: pendingNotes.length > 0 ? pendingNotes : undefined,
-      },
-    };
-
-    try {
-      ws.send(JSON.stringify(envelope));
-      if (pendingNotes.length > 0) {
-        await this.state.storage.delete(notesKey);
-      }
-    } catch {}
-  }
-
-  private broadcastPresence() {
-    for (const pet of ["siamese", "westie"] as const) {
-      const entry = this.sockets.get(pet);
-      if (!entry) continue;
-      const partner = partnerOf(pet);
-      const partnerEntry = this.sockets.get(partner);
-      const envelope: SyncEnvelope = {
-        type: "presence",
-        timestamp: Date.now() / 1000,
-        payload: {
-          partnerOnline: Boolean(partnerEntry),
-          partnerName: partnerEntry?.name,
-        },
-      };
-      try {
-        entry.ws.send(JSON.stringify(envelope));
-      } catch {}
+      this.state.acceptWebSocket(server, [pet]);
+      server.serializeAttachment(session);
+      this.roomState(server, session);
+      this.presence();
+      return new Response(null, { status: 101, webSocket: client });
     }
-  }
-
-  private async handleMessage(senderPet: PetId, fallbackName: string, raw: string) {
-    let env: SyncEnvelope;
-    try {
-      env = JSON.parse(raw);
-    } catch {
-      return;
-    }
-
-    const senderName = env.senderName?.trim() || fallbackName;
-    if (env.type === "hello") {
-      const entry = this.sockets.get(senderPet);
-      if (entry && senderName) {
-        entry.name = senderName;
-      }
-      this.broadcastPresence();
-      return;
-    }
-
-    const targetPet = partnerOf(senderPet);
-
-    if (env.type === "visit_start") {
-      await this.state.storage.put("visit_state", {
-        visitorPet: senderPet,
-        hostPet: targetPet,
+    if (request.method !== "POST") return error("method_not_allowed", 405);
+    if (Number(request.headers.get("Content-Length") || 0) > 2048) return error("too_large", 413);
+    const raw = await request.text();
+    if (raw.length > 2048) return error("too_large", 413);
+    if (this.limited()) return error("rate_limited", 429);
+    let body: Record<string, unknown>;
+    try { body = JSON.parse(raw); } catch { return error("bad_request"); }
+    if (!body || typeof body !== "object" || !validPet(body.pet)) return error("bad_request");
+    const pet = body.pet;
+    if (action === "bind") {
+      if (typeof body.deviceToken !== "string" || !/^[a-fA-F0-9]{64}$/.test(body.deviceToken)) return error("bad_request");
+      const tokenHash = await hash(body.deviceToken);
+      const codeHash = typeof body.transferCode === "string" && body.transferCode ? await hash(body.transferCode.toUpperCase()) : "";
+      let changed = false;
+      const response = this.state.storage.transactionSync(() => {
+        if (this.state.storage.sql.exec("SELECT 1 FROM revoked WHERE token_hash = ?", tokenHash).toArray().length) return error("device_revoked", 401);
+        const existing = this.device(pet);
+        if (existing?.token_hash === tokenHash) return json({ ok: true, generation: existing.generation });
+        if (existing) {
+          const transfer = this.state.storage.sql.exec<{ code_hash: string; expires: number; generation: number }>("SELECT * FROM transfers WHERE pet = ?", pet).toArray()[0];
+          if (!codeHash) return error("takeover_required", 409);
+          if (!transfer || transfer.code_hash !== codeHash || transfer.expires < Date.now() || transfer.generation !== existing.generation) return error("invalid_transfer", 403);
+          this.state.storage.sql.exec("INSERT OR IGNORE INTO revoked VALUES (?)", existing.token_hash);
+        }
+        const generation = (existing?.generation || 0) + 1;
+        this.state.storage.sql.exec("INSERT OR REPLACE INTO devices VALUES (?, ?, ?)", pet, tokenHash, generation);
+        this.state.storage.sql.exec("DELETE FROM transfers WHERE pet = ?", pet);
+        changed = true;
+        return json({ ok: true, generation });
       });
-    } else if (env.type === "visit_return") {
-      await this.state.storage.delete("visit_state");
+      if (changed) { this.revokeSockets(pet); this.presence(); }
+      return response;
     }
-
-    const targetEntry = this.sockets.get(targetPet);
-    if (targetEntry) {
-      try {
-        targetEntry.ws.send(raw);
-        return;
-      } catch {
-        this.sockets.delete(targetPet);
-        this.broadcastPresence();
-      }
+    if (action === "transfer") {
+      const secret = request.headers.get("Authorization")?.replace(/^Bearer /, "") || "";
+      if (!/^[a-fA-F0-9]{64}$/.test(secret) || !validPet(body.targetPet)) return error("device_revoked", 401);
+      const tokenHash = await hash(secret);
+      const code = randomCode();
+      const codeHash = await hash(code);
+      // No await between authorization, generation capture and write.
+      const issuer = this.device(pet);
+      if (issuer?.token_hash !== tokenHash) return error("device_revoked", 401);
+      const target = this.device(body.targetPet);
+      if (!target) return error("not_bound", 409);
+      const expiresAt = Date.now() + 10 * 60 * 1000;
+      this.state.storage.sql.exec("INSERT OR REPLACE INTO transfers VALUES (?, ?, ?, ?)", body.targetPet, codeHash, expiresAt, target.generation);
+      return json({ code, expiresAt });
     }
-
-    // Partner offline -> persist paper note so it pops up when partner wakes their Mac
-    if (env.type === "note_send" && env.payload?.text) {
-      const notesKey = `pending_notes_${targetPet}`;
-      const existing = (await this.state.storage.get<PaperNote[]>(notesKey)) || [];
-      existing.push({
-        id: env.payload.noteId || crypto.randomUUID(),
-        fromPet: senderPet,
-        fromName: senderName,
-        text: env.payload.text,
-        tag: env.payload.tag || "💕",
-        timestamp: env.timestamp || Date.now() / 1000,
-      });
-      await this.state.storage.put(notesKey, existing.slice(-10));
+    return error("not_found", 404);
+  }
+  private roomState(ws: WebSocket, session: Session) {
+    const peer = this.sockets(other(session.pet))[0]?.deserializeAttachment() as Session | undefined;
+    const visit = this.state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'visit'").toArray()[0];
+    const notes = this.state.storage.sql.exec<{ value: string }>("SELECT value FROM notes WHERE target = ? ORDER BY created", session.pet).toArray().map(row => JSON.parse(row.value));
+    this.send(ws, { type: "room_state", payload: { partnerOnline: !!peer, partnerName: peer?.name, ...(visit ? JSON.parse(visit.value) : {}), pendingNotes: notes } });
+  }
+  private presence() {
+    for (const pet of pets) {
+      const peer = this.sockets(other(pet))[0]?.deserializeAttachment() as Session | undefined;
+      for (const ws of this.sockets(pet)) this.send(ws, { type: "presence", payload: { partnerOnline: !!peer, partnerName: peer?.name } });
     }
   }
+  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    const session = ws.deserializeAttachment() as Session | null;
+    if (!session || !this.active(session)) { this.send(ws, { type: "device_revoked" }); ws.close(4001, "device_revoked"); return; }
+    if (ws.readyState !== 1) return;
+    if (typeof message !== "string" || message.length > 4096) { ws.close(1009, "too_large"); return; }
+    if (Date.now() - session.window >= 10000) { session.count = 0; session.window = Date.now(); }
+    if (++session.count > 40) { ws.close(1008, "rate_limited"); return; }
+    ws.serializeAttachment(session);
+    let env: any;
+    try { env = JSON.parse(message); } catch { return; }
+    if (!env || typeof env !== "object") return;
+    const payload = env.payload && typeof env.payload === "object" ? env.payload : {};
+    if (env.type === "hello") { this.presence(); return; }
+    if (env.type === "note_ack" && typeof payload.noteId === "string") {
+      this.state.storage.sql.exec("DELETE FROM notes WHERE id = ? AND target = ?", payload.noteId, session.pet); return;
+    }
+    if (!["poke", "feed", "ball", "nuzzle", "note_send", "note_react", "visit_start", "visit_return"].includes(env.type)) return;
+    const target = other(session.pet);
+    const clean: Record<string, string> = {};
+    for (const field of ["text", "tag", "reaction", "noteId"]) if (typeof payload[field] === "string") clean[field] = payload[field].slice(0, field === "text" ? 1000 : 80);
+    if (env.type === "visit_start") this.state.storage.sql.exec("INSERT OR REPLACE INTO meta VALUES ('visit', ?)", JSON.stringify({ visitorPet: session.pet, hostPet: target }));
+    if (env.type === "visit_return") this.state.storage.sql.exec("DELETE FROM meta WHERE key = 'visit'");
+    if (env.type === "note_send" && clean.text) {
+      clean.noteId = clean.noteId || crypto.randomUUID();
+      const note = { id: clean.noteId, fromPet: session.pet, fromName: session.name, text: clean.text, tag: clean.tag || "💕", timestamp: Date.now() / 1000 };
+      this.state.storage.sql.exec("INSERT OR IGNORE INTO notes VALUES (?, ?, ?, ?)", clean.noteId, target, JSON.stringify(note), Date.now());
+      this.state.storage.sql.exec("DELETE FROM notes WHERE target = ? AND id NOT IN (SELECT id FROM notes WHERE target = ? ORDER BY created DESC LIMIT 10)", target, target);
+    }
+    const envelope = { type: env.type, pet: session.pet, senderName: session.name, payload: clean, timestamp: Date.now() / 1000 };
+    for (const peer of this.sockets(target)) this.send(peer, envelope);
+  }
+  webSocketClose(ws: WebSocket, code: number) { try { ws.close(code, "closed"); } catch {} this.presence(); }
+  webSocketError(ws: WebSocket) { try { ws.close(1011, "connection_error"); } catch {} this.presence(); }
 }

@@ -123,6 +123,11 @@ public final class PetCoordinator: ObservableObject {
                     guestScaleOverride = 1.0
                     notifyTopBanner()
                 }
+            } else {
+                visitLocation = .home
+                myVisible = true
+                guestVisible = false
+                notifyTopBanner()
             }
 
         case "poke":

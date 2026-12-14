@@ -7,6 +7,12 @@ public struct PairingSettingsView: View {
 
     @State private var copiedFeedback: Bool = false
     @State private var launchAtLogin: Bool = false
+    @State private var transferInput = ""
+    @State private var generatedTransfer = ""
+    @State private var transferError = ""
+    @State private var transferBusy = false
+    @State private var confirmTakeover = false
+    @State private var confirmNewRoom = false
 
     public init(coordinator: PetCoordinator, settings: PairSettings) {
         self.coordinator = coordinator
@@ -71,9 +77,6 @@ public struct PairingSettingsView: View {
                                     .textFieldStyle(.roundedBorder)
                             }
                         }
-                        Text("两人只需选不同的宠物（一只选悠悠、一只选点点）并填写相同的 6 位配对码即可连线。")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
                     }
                     .padding(6)
                 }
@@ -81,11 +84,11 @@ public struct PairingSettingsView: View {
                 // 1v1 Sync Pairing
                 GroupBox("双机配对与同步服务") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Toggle("本地单机体验模式（不连服务器，可直接预览所有互动）", isOn: $settings.localDemoMode)
+                        Toggle("本地演示（不连接对方）", isOn: $settings.localDemoMode)
 
                         if !settings.localDemoMode {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("同步服务地址（Cloudflare Worker 或局域网转发）")
+                                Text("同步服务地址")
                                     .font(.system(size: 11.5))
                                     .foregroundColor(.secondary)
                                 TextField("例如：wss://pet-duo-sync.yourname.workers.dev", text: $settings.serverURL)
@@ -93,16 +96,16 @@ public struct PairingSettingsView: View {
                             }
 
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("6 位配对房间码")
+                                Text("配对密钥")
                                     .font(.system(size: 11.5))
                                     .foregroundColor(.secondary)
                                 HStack(spacing: 8) {
-                                    TextField("6 位数字或字母", text: $settings.roomCode)
+                                    TextField("32 位配对密钥", text: $settings.roomCode)
                                         .textFieldStyle(.roundedBorder)
                                         .font(.system(size: 14, weight: .semibold, design: .monospaced))
 
                                     Button("重新生成") {
-                                        settings.regenerateRoomCode()
+                                        confirmNewRoom = true
                                     }
 
                                     Button(copiedFeedback ? "已复制 ✓" : "复制配对信息") {
@@ -117,6 +120,32 @@ public struct PairingSettingsView: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                                 Spacer()
+                            }
+
+                            DisclosureGroup("换电脑") {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack {
+                                        Button("生成我的换机码") { generateTransfer(settings.myPet) }
+                                        Button("帮对方换机") { generateTransfer(settings.partnerPet) }
+                                    }
+                                    .disabled(transferBusy)
+                                    if !generatedTransfer.isEmpty {
+                                        Text(generatedTransfer).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                                        HStack {
+                                            Text("10 分钟有效，仅能使用一次").font(.caption).foregroundColor(.secondary)
+                                            Button("复制") {
+                                                NSPasteboard.general.clearContents()
+                                                NSPasteboard.general.setString(generatedTransfer, forType: .string)
+                                            }
+                                        }
+                                    }
+                                    SecureField("在新电脑输入换机码", text: $transferInput)
+                                        .textFieldStyle(.roundedBorder)
+                                    Button("在此电脑接管") { confirmTakeover = true }
+                                        .disabled(transferInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    if !transferError.isEmpty { Text(transferError).font(.caption).foregroundColor(.red) }
+                                }
+                                .padding(.top, 8)
                             }
                         } else {
                             HStack(spacing: 8) {
@@ -161,6 +190,27 @@ public struct PairingSettingsView: View {
         .onChange(of: settings.localDemoMode) { _ in
             coordinator.applySettingsAndReconnect()
         }
+        .alert("接管这个角色？", isPresented: $confirmTakeover) {
+            Button("取消", role: .cancel) {}
+            Button("确认接管", role: .destructive) {
+                coordinator.syncClient.takeOver(using: transferInput)
+                transferInput = ""
+            }
+        } message: {
+            Text("成功后旧电脑立即解绑，重启也无法自动连回。请确认已选择自己的宠物。")
+        }
+        .alert("创建新配对？", isPresented: $confirmNewRoom) {
+            Button("取消", role: .cancel) {}
+            Button("创建") {
+                coordinator.syncClient.stop()
+                settings.regenerateRoomCode()
+                generatedTransfer = ""
+            }
+        } message: {
+            Text("当前电脑将退出原房间；对方需要填写新的配对密钥。")
+        }
+        .onChange(of: settings.roomCode) { _ in generatedTransfer = ""; transferError = "" }
+        .onChange(of: settings.myPet) { _ in generatedTransfer = ""; transferError = "" }
     }
 
     private var statusColor: Color {
@@ -169,6 +219,8 @@ public struct PairingSettingsView: View {
             return .orange
         case .disconnected:
             return .gray
+        case .revoked, .blocked:
+            return .red
         case .connected(let online):
             return online ? .green : .secondary
         }
@@ -179,7 +231,7 @@ public struct PairingSettingsView: View {
         let summary = """
         🐾 点点与悠悠 1v1 桌宠配对信息
         • 同步地址：\(settings.serverURL.isEmpty ? "（请填入已部署的同步地址）" : settings.serverURL)
-        • 配对房间码：\(settings.roomCode)
+        • 配对密钥：\(settings.roomCode)
         • 你的角色：\(partnerPet.emoji) \(partnerPet.defaultPetName)（\(partnerPet.breedLabel)）
         """
         NSPasteboard.general.clearContents()
@@ -188,6 +240,17 @@ public struct PairingSettingsView: View {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             copiedFeedback = false
+        }
+    }
+
+    private func generateTransfer(_ pet: PetId) {
+        transferBusy = true
+        transferError = ""
+        generatedTransfer = ""
+        Task { @MainActor in
+            defer { transferBusy = false }
+            do { generatedTransfer = try await coordinator.syncClient.makeTransferCode(for: pet) }
+            catch { transferError = error.localizedDescription }
         }
     }
 }

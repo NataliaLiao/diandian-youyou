@@ -1,4 +1,4 @@
-name = "pet-duo-sync"
+name = "diandian-youyou-sync"
 main = "src/index.ts"
 compatibility_date = "2024-11-01"
 
@@ -10,3 +10,6 @@ bindings = [
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PairRoom"]
+
+[observability]
+enabled = false

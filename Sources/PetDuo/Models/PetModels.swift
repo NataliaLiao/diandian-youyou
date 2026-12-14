@@ -138,6 +138,8 @@ public struct FloatingProp: Equatable {
 public enum ConnectionStatus: Equatable {
     case localDemo
     case disconnected
+    case revoked
+    case blocked(String)
     case connecting
     case connected(partnerOnline: Bool)
 
@@ -147,6 +149,10 @@ public enum ConnectionStatus: Equatable {
             return "本地单机体验中"
         case .disconnected:
             return "未连接同步服务"
+        case .revoked:
+            return "已在新设备接管 · 此设备已解绑"
+        case .blocked(let message):
+            return message
         case .connecting:
             return "正在连接房间…"
         case .connected(let partnerOnline):
@@ -158,6 +164,7 @@ public enum ConnectionStatus: Equatable {
         switch self {
         case .localDemo: return "#F59E0B"
         case .disconnected: return "#94A3B8"
+        case .revoked, .blocked: return "#EF4444"
         case .connecting: return "#F59E0B"
         case .connected(let online): return online ? "#22C55E" : "#64748B"
         }

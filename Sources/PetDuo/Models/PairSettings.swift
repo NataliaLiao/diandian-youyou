@@ -19,6 +19,22 @@ public final class PairSettings: ObservableObject {
     }
 
     private let defaults: UserDefaults
+    private let credentialVault: CredentialVault
+
+    func deviceToken(for endpoint: PairEndpoint, renew: Bool = false) throws -> String {
+        if !renew, let saved = try credentialVault.read(endpoint.scope) { return saved }
+        let token = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
+        try credentialVault.write(token, account: endpoint.scope)
+        return token
+    }
+
+    func isDeviceRevoked(_ endpoint: PairEndpoint) -> Bool {
+        defaults.bool(forKey: "petduo.revoked.\(endpoint.scope)")
+    }
+
+    func setDeviceRevoked(_ revoked: Bool, endpoint: PairEndpoint) {
+        defaults.set(revoked, forKey: "petduo.revoked.\(endpoint.scope)")
+    }
 
     @Published public var isPetHidden: Bool {
         didSet { defaults.set(isPetHidden, forKey: Keys.isPetHidden) }
@@ -59,8 +75,13 @@ public final class PairSettings: ObservableObject {
         myPet.partner
     }
 
-    public init(defaults: UserDefaults = .standard) {
+    public convenience init(defaults: UserDefaults = .standard) {
+        self.init(defaults: defaults, credentialVault: KeychainCredentialVault())
+    }
+
+    init(defaults: UserDefaults, credentialVault: CredentialVault) {
         self.defaults = defaults
+        self.credentialVault = credentialVault
         self.isPetHidden = defaults.bool(forKey: Keys.isPetHidden)
         let savedPet = defaults.string(forKey: Keys.myPet).flatMap(PetId.init(rawValue:)) ?? .siamese
         self.myPet = savedPet
@@ -80,8 +101,7 @@ public final class PairSettings: ObservableObject {
     }
 
     public static func generateRoomCode() -> String {
-        let num = Int.random(in: 100000...999999)
-        return String(num)
+        UUID().uuidString.replacingOccurrences(of: "-", with: "").uppercased()
     }
 
     public func regenerateRoomCode() {

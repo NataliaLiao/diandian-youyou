@@ -12,16 +12,16 @@ struct PetDuoChecks {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = PairSettings(defaults: defaults)
         precondition(!settings.isPetHidden)
-        precondition(settings.roomCode.count == 6)
+        precondition(settings.roomCode.count == 32)
         precondition(settings.roomCode == PairSettings(defaults: defaults).roomCode)
         print("PASS generated room is persisted")
-        settings.roomCode = "123456"
+        settings.roomCode = "AABBCCDDEEFF00112233445566778899"
         settings.serverURL = "wss://example.invalid"
         settings.myPet = .westie
         settings.localDemoMode = false
         settings.isPetHidden = true
         let restored = PairSettings(defaults: defaults)
-        precondition(restored.isPetHidden && restored.roomCode == "123456")
+        precondition(restored.isPetHidden && restored.roomCode == "AABBCCDDEEFF00112233445566778899")
         precondition(restored.myPet == .westie && !restored.localDemoMode)
         precondition(restored.serverURL == "wss://example.invalid")
         precondition(PetId.siamese.defaultPetName == "悠悠" && PetId.westie.defaultPetName == "点点")
