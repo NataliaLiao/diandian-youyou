@@ -13,6 +13,7 @@ if git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
 fi
 ./scripts/test.sh
 ./scripts/test-sync.sh
+./scripts/test-short-pairing.sh
 APP_VERSION="$VERSION" scripts/build-app.sh --universal
 git push origin HEAD:main
 git tag "$TAG"

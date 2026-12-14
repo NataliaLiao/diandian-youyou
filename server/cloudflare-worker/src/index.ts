@@ -1,4 +1,5 @@
-export interface Env { PAIR_ROOM: DurableObjectNamespace }
+export { PairingHub } from './pairing';
+export interface Env { PAIR_ROOM: DurableObjectNamespace; PAIRING_HUB: DurableObjectNamespace }
 type Pet = "siamese" | "westie";
 type Device = { pet: Pet; token_hash: string; generation: number };
 type Session = { pet: Pet; hash: string; generation: number; name: string; count: number; window: number };
@@ -13,7 +14,10 @@ const randomCode = () => crypto.randomUUID().replaceAll("-", "").toUpperCase();
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (["/", "/health"].includes(url.pathname)) return json({ ok: true, service: "diandian-youyou-sync", version: "1.1.0", protocol: 2 });
+    if (["/", "/health"].includes(url.pathname)) return json({ ok: true, service: "diandian-youyou-sync", version: "1.2.0", protocol: 2, shortPairing: true });
+    if (/^\/v3\/pairing\/(create|claim|status|approve|result|cancel)$/.test(url.pathname)) {
+      return env.PAIRING_HUB.get(env.PAIRING_HUB.idFromName('short-codes')).fetch(request);
+    }
     const match = /^\/v2\/rooms\/([a-fA-F0-9]{32})\/(bind|transfer|socket)$/.exec(url.pathname);
     if (!match) return error(url.pathname.startsWith("/room/") ? "upgrade_required" : "not_found", url.pathname.startsWith("/room/") ? 426 : 404);
     // Never log the room path, Authorization header, bodies, or paper notes.
@@ -32,6 +36,7 @@ export class PairRoom {
     state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, target TEXT NOT NULL, value TEXT NOT NULL, created INTEGER NOT NULL)`);
     state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL)`);
+    state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS short_commits (id TEXT PRIMARY KEY, candidate_hash TEXT NOT NULL, created INTEGER NOT NULL)`);
   }
   private device(pet: Pet): Device | undefined {
     return this.state.storage.sql.exec<Device>("SELECT * FROM devices WHERE pet = ?", pet).toArray()[0];
@@ -65,6 +70,8 @@ export class PairRoom {
   }
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    // Only reachable through a DO binding; the public Worker rejects /_pairing paths.
+    if (url.pathname.startsWith('/_pairing/')) return this.pairing(request);
     const action = url.pathname.split("/").pop();
     if (action === "socket") {
       if (this.limited()) return error("rate_limited", 429);
@@ -137,6 +144,43 @@ export class PairRoom {
       return json({ code, expiresAt });
     }
     return error("not_found", 404);
+  }
+  private async pairing(request: Request): Promise<Response> {
+    const body = await request.json() as any;
+    const action = new URL(request.url).pathname.split('/').pop();
+    if (action === 'receipt') {
+      const receipt = this.state.storage.sql.exec<{candidate_hash:string}>('SELECT candidate_hash FROM short_commits WHERE id=?',body.id).toArray()[0];
+      return json({committed:!!receipt && receipt.candidate_hash === body.candidateHash});
+    }
+    // A successful self-transfer revokes its issuer. Its exact internal retry must still succeed.
+    if (action === 'commit' && typeof body.id === 'string') {
+      const done = this.state.storage.sql.exec<{candidate_hash:string}>('SELECT candidate_hash FROM short_commits WHERE id=?',body.id).toArray()[0];
+      if (done) return done.candidate_hash === body.candidateHash ? json({ok:true}) : error('invalid_code');
+    }
+    const issuer = validPet(body.issuer) ? this.device(body.issuer) : undefined;
+    if (!issuer || issuer.token_hash !== body.issuerHash || (body.issuerGeneration != null && issuer.generation !== body.issuerGeneration)) return error('device_revoked', 401);
+    if (action === 'check') return json({ok:true});
+    if (!validPet(body.target) || !['join','transfer'].includes(body.mode)) return error('bad_request');
+    const target = this.device(body.target);
+    if (action === 'authorize') {
+      if (body.mode === 'join' && (target || body.target === body.issuer)) return error('already_paired',409);
+      if (body.mode === 'transfer' && !target) return error('not_bound',409);
+      return json({issuerGeneration:issuer.generation,targetGeneration:target?.generation || 0});
+    }
+    if (action !== 'commit' || typeof body.candidateHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.candidateHash) || typeof body.id !== 'string') return error('bad_request');
+    if ((target?.generation || 0) !== body.targetGeneration || (body.mode === 'join' && target) || (body.mode === 'transfer' && !target)) return error('stale_invitation',409);
+    if (this.state.storage.sql.exec('SELECT 1 FROM revoked WHERE token_hash=?',body.candidateHash).toArray().length) return error('device_revoked',401);
+    if (body.candidateHash === issuer.token_hash) return error('bad_request');
+    this.state.storage.transactionSync(() => {
+      if (target) this.state.storage.sql.exec('INSERT OR IGNORE INTO revoked VALUES (?)',target.token_hash);
+      this.state.storage.sql.exec('INSERT OR REPLACE INTO devices VALUES (?,?,?)',body.target,body.candidateHash,(target?.generation || 0)+1);
+      this.state.storage.sql.exec('DELETE FROM transfers WHERE pet=?',body.target);
+      this.state.storage.sql.exec('INSERT INTO short_commits VALUES (?,?,?)',body.id,body.candidateHash,Date.now());
+      this.state.storage.sql.exec('DELETE FROM short_commits WHERE created<?',Date.now()-86400000);
+    });
+    this.revokeSockets(body.target);
+    this.presence();
+    return json({ok:true});
   }
   private roomState(ws: WebSocket, session: Session) {
     const peer = this.sockets(other(session.pet))[0]?.deserializeAttachment() as Session | undefined;

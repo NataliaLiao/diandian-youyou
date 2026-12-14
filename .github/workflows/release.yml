@@ -41,6 +41,7 @@ jobs:
           npm ci --prefix server/cloudflare-worker
           ./scripts/test.sh
           ./scripts/test-sync.sh
+          ./scripts/test-short-pairing.sh
       - name: Build both architectures
         run: scripts/build-app.sh --universal
       - name: Publish complete release

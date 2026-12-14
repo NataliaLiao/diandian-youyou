@@ -11,7 +11,7 @@ import { Miniflare } from 'miniflare';
 let mf, script, dir;
 const room = () => randomBytes(16).toString('hex');
 const token = () => randomBytes(32).toString('hex');
-const create = () => new Miniflare({ modules: true, script, compatibilityDate: '2024-11-01', durableObjects: { PAIR_ROOM: { className: 'PairRoom', useSQLite: true } }, durableObjectsPersist: dir });
+const create = () => new Miniflare({ modules: true, script, compatibilityDate: '2024-11-01', durableObjects: { PAIR_ROOM: { className: 'PairRoom', useSQLite: true }, PAIRING_HUB: {className:'PairingHub',useSQLite:true} }, durableObjectsPersist: dir });
 const request = async (r, action, body, auth) => { const response=await mf.dispatchFetch(`https://sync.test/v2/rooms/${r}/${action}`, {method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? {Authorization: `Bearer ${auth}`} : {}) }, body: JSON.stringify(body)}); const data=await response.json(); return {status:response.status,json:async()=>data}; };
 const bind = (r, pet, deviceToken, transferCode) => request(r, 'bind', {pet, deviceToken, transferCode});
 const transfer = async (r, pet, auth, targetPet=pet) => {const response=await request(r,'transfer',{pet,targetPet},auth);assert.equal(response.status,200);return (await response.json()).code;};

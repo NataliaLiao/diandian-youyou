@@ -46,9 +46,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupMenuBar() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: 28)
         if let button = statusItem.button {
-            button.title = "🐾"
+            button.image = StatusIcon.make()
+            button.title = button.image == nil ? "宠" : ""
+            button.imagePosition = .imageOnly
+            button.setAccessibilityLabel("点点与悠悠，打开菜单")
             button.toolTip = "点点与悠悠 · 1v1 桌面双宠"
         }
 
@@ -122,16 +125,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] status in
                 self?.statusLabelItem?.title = status.menuLabel
                 if let button = self?.statusItem.button {
-                    switch status {
-                    case .connected(let online):
-                        button.title = online ? "🐾•" : "🐾"
-                    case .localDemo:
-                        button.title = "🐾"
-                    case .connecting:
-                        button.title = "🐾…"
-                    case .disconnected, .revoked, .blocked:
-                        button.title = "🐾"
-                    }
+                    button.toolTip = "点点与悠悠 · \(status.menuLabel)"
                 }
             }
             .store(in: &cancellables)

@@ -4,12 +4,17 @@ compatibility_date = "2024-11-01"
 
 [durable_objects]
 bindings = [
-  { name = "PAIR_ROOM", class_name = "PairRoom" }
+  { name = "PAIR_ROOM", class_name = "PairRoom" },
+  { name = "PAIRING_HUB", class_name = "PairingHub" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PairRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PairingHub"]
 
 [observability]
 enabled = false

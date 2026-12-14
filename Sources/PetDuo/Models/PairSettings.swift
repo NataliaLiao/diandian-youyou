@@ -4,6 +4,7 @@ import ServiceManagement
 
 @MainActor
 public final class PairSettings: ObservableObject {
+    public static let defaultServerURL = "wss://diandian-youyou-sync.reminder-assistant.workers.dev"
     private enum Keys {
         static let myPet = "petduo.myPet"
         static let myName = "petduo.myName"
@@ -20,6 +21,31 @@ public final class PairSettings: ObservableObject {
 
     private let defaults: UserDefaults
     private let credentialVault: CredentialVault
+
+    var pendingPairingID: String {
+        get { defaults.string(forKey: "petduo.pendingPairingID") ?? "" }
+        set { defaults.set(newValue, forKey: "petduo.pendingPairingID") }
+    }
+    var pendingPairingCode: String {
+        get { defaults.string(forKey: "petduo.pendingPairingCode") ?? "" }
+        set { defaults.set(newValue, forKey: "petduo.pendingPairingCode") }
+    }
+    var pendingPairingServer: String {
+        get { defaults.string(forKey: "petduo.pendingPairingServer") ?? "" }
+        set { defaults.set(newValue, forKey: "petduo.pendingPairingServer") }
+    }
+    func clearPendingPairing() { pendingPairingID = ""; pendingPairingCode = ""; pendingPairingServer = "" }
+    func pairingCandidate(for base: URL, newAttempt: Bool = false) throws -> String {
+        let key = "short-pairing:" + base.absoluteString
+        if !newAttempt, let saved = try credentialVault.read(key) { return saved }
+        let token = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of:"-",with:"").lowercased()
+        try credentialVault.write(token, account:key)
+        return token
+    }
+    func adoptPairing(token: String, endpoint: PairEndpoint) throws {
+        try credentialVault.write(token, account:endpoint.scope)
+        setDeviceRevoked(false, endpoint:endpoint)
+    }
 
     func deviceToken(for endpoint: PairEndpoint, renew: Bool = false) throws -> String {
         if !renew, let saved = try credentialVault.read(endpoint.scope) { return saved }
@@ -87,9 +113,10 @@ public final class PairSettings: ObservableObject {
         self.myPet = savedPet
         self.myName = defaults.string(forKey: Keys.myName) ?? (savedPet == .siamese ? "小满" : "阿屿")
         self.partnerName = defaults.string(forKey: Keys.partnerName) ?? (savedPet == .siamese ? "阿屿" : "小满")
-        self.roomCode = defaults.string(forKey: Keys.roomCode) ?? Self.generateRoomCode()
+        let savedRoom = defaults.string(forKey: Keys.roomCode) ?? ""
+        self.roomCode = savedRoom.range(of:"^[a-fA-F0-9]{32}$",options:.regularExpression) != nil ? savedRoom : Self.generateRoomCode()
         let savedURL = defaults.string(forKey: Keys.serverURL) ?? ""
-        self.serverURL = savedURL
+        self.serverURL = savedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Self.defaultServerURL : savedURL
         if defaults.object(forKey: Keys.localDemoMode) != nil {
             self.localDemoMode = defaults.bool(forKey: Keys.localDemoMode)
         } else {

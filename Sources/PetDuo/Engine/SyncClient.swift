@@ -123,6 +123,9 @@ public final class SyncClient {
         guard let code = json["code"] as? String else { throw URLError(.cannotParseResponse) }
         return code
     }
+    func ensureBoundForPairing(_ target: PairEndpoint, token: String) async throws {
+        _ = try await post(target, action:"bind", body:["pet":target.pet.rawValue,"deviceToken":token])
+    }
     private func failed(_ error: Error, target: PairEndpoint) {
         if let api = error as? APIError {
             if api.code == "device_revoked" { revoke(target); return }

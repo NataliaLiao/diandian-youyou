@@ -12,6 +12,9 @@ struct PetDuoChecks {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = PairSettings(defaults: defaults)
         precondition(!settings.isPetHidden)
+        precondition(settings.serverURL == PairSettings.defaultServerURL)
+        precondition(StatusIcon.make()?.isTemplate == true)
+        print("PASS default service and template menu icon")
         precondition(settings.roomCode.count == 32)
         precondition(settings.roomCode == PairSettings(defaults: defaults).roomCode)
         print("PASS generated room is persisted")
@@ -62,6 +65,6 @@ struct PetDuoChecks {
         manager.togglePetVisibility()
         precondition(pet.isVisible && !door.isVisible)
         print("PASS restore reflects current door state")
-        print("5 native checks passed")
+        print("6 native checks passed")
     }
 }
