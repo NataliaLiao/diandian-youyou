@@ -44,13 +44,23 @@ gh auth login --hostname github.com
 
 ## 双机配对与同步服务（v1.1）
 
-GitHub 负责安装包，不是同步服务器。公网使用 HTTPS / WSS 服务根地址。PocketBay 已创建运行中的服务 `https://diandian-youyou.pocketbay.app`，但截至 2026-12-14 公网 WebSocket 验收未通过，暂不能作为可用桌宠同步地址。
+GitHub 负责安装包，不是同步服务器。**Cloudflare 同步服务已于 2026-12-14 完成部署并通过公网 Swift 客户端联调。**
+
+在两台电脑的「配对与设置」中填写这个服务根地址：
+
+```text
+wss://diandian-youyou-sync.reminder-assistant.workers.dev
+```
+
+现有 v1.1.0 客户端即可连接，无需因为服务器上线再安装新版本。PocketBay 服务仍保留，但其 WebSocket 问题尚未修复，不用于当前配对。
 
 两台电脑都升级 v1.1 后：
 
-1. 关闭「本地演示」，填写相同的服务地址。
+1. 关闭「本地演示」，填写上面的服务地址。
 2. 由一方重新生成 **32 位随机配对密钥**，使用「复制配对信息」私下发给另一方。
 3. 双方填写相同密钥，选择不同宠物，点击「保存并重新连接」。
+
+双方显示「对方在线 · 已同步」后，互发一张纸条进行确认。切换到 Cloudflare 会在新服务建立独立房间，不会自动迁移 PocketBay 的绑定或纸条。
 
 旧版 6 位房间码及 `/room/...` 无认证协议不再被新版服务接受，不会静默降级。配对密钥属于房间邀请凭据，请勿公开。公网传输加密，但不是端到端加密；服务端可以处理纸条内容。
 
@@ -86,9 +96,13 @@ python Tests/test-pocketbay.py
 
 应用不输出房间标识、设备凭据或纸条内容；TLS 由平台终止，同一个域名承载 HTTPS 与 WSS。详见 `server/pocketbay/README.md`。
 
-### Cloudflare 备用部署与测试
+### Cloudflare 当前服务与测试
 
 新版以 Cloudflare SQLite Durable Object 为统一服务端，使用可休眠 WebSocket，减少空闲资源消耗。旧 Node 中继仍保留供 v1.0 本地实验，不支持新协议，也不要对公网开放。
+
+本次已从账号控制台确认使用 Workers 免费套餐，未进行付费升级。免费额度存在限制，不承诺无限可用。公网验证使用独立合成房间，不读取用户真实配对信息。
+
+已通过 7 项真实 Swift 公网联调，并验证重新部署后设备绑定、旧凭据撤销及离线纸条仍保留；纸条确认后不再重复交付。双方仍需在各自网络下完成一次实际配对。
 
 ```bash
 cd server/cloudflare-worker
