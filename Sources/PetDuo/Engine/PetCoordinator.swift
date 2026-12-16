@@ -99,6 +99,7 @@ public final class PetCoordinator: ObservableObject {
     // MARK: - Sync Wiring
 
     private func wireSyncClient() {
+        photos.relayDelay = { [weak self] in self?.syncClient.photoDelay() ?? 0 }
         photos.emit = { [weak self] in self?.syncClient.sendLivePhotoFrame($0) ?? false }
         photos.present = { [weak self] note in
             guard let self else { return }
