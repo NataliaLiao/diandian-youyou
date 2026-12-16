@@ -88,6 +88,9 @@ public enum DoorSide: Equatable {
 }
 
 public struct PaperNote: Codable, Identifiable, Equatable {
+    // Photos are delivered separately and must never enter the text mailbox.
+    enum CodingKeys: String, CodingKey { case id, fromPet, fromName, text, tag, timestamp }
+    var picture: NoteImage? = nil
     public let id: String
     public let fromPet: PetId
     public let fromName: String

@@ -28,6 +28,8 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("GITHUB_TOKEN", None)
         for key in ("PETDUO_APP_DIR", "PETDUO_CONFIG_DIR", "PETDUO_BIN_DIR"):
             self.env.pop(key, None)
+        # Never let an app in /Applications take precedence over our fixture.
+        self.env["PETDUO_APP_DIR"] = str(self.home / "Applications")
         self.command("gh", "#!/bin/bash\necho 'Installer must not require gh' >&2\nexit 99\n")
         self.command("curl", '''#!/bin/bash
 set -e
