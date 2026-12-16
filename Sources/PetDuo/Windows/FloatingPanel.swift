@@ -2,6 +2,19 @@ import AppKit
 import SwiftUI
 
 public final class FloatingPanel: NSPanel {
+    var pastePicture: (() -> Bool)?
+    override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.modifierFlags.intersection([.command,.option,.control,.shift]) == [.command],
+           event.charactersIgnoringModifiers == "v", let pastePicture {
+            if pastePicture() { return true }
+            if let editor = firstResponder as? NSTextView {
+                editor.pasteAsPlainText(nil)
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with:event)
+    }
+
     private let allowsKeyFocus: Bool
 
     public init(contentRect: NSRect, allowsKeyFocus: Bool = false) {

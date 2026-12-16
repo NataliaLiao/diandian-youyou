@@ -12,6 +12,7 @@ public final class WindowManager {
     private var doorPanel: FloatingPanel!
     private var topBannerPanel: FloatingPanel!
     private var noteComposerPanel: FloatingPanel?
+    private var photoPanel: FloatingPanel?
     private var settingsWindow: NSWindow?
 
     private var dragInitialOrigin: NSPoint?
@@ -61,17 +62,35 @@ public final class WindowManager {
         settings.savePetOrigin(origin)
     }
 
+    // Use full display frames here so the menu bar also selects its own screen.
+    static func displayIndex(at point: NSPoint, in frames: [NSRect]) -> Int? {
+        frames.firstIndex { NSMouseInRect(point, $0, false) }
+    }
+
+    private func screenAtPointer() -> NSScreen? {
+        let screens = NSScreen.screens
+        guard let i = Self.displayIndex(at: NSEvent.mouseLocation, in: screens.map(\.frame)) else {
+            return currentScreen()
+        }
+        return screens[i]
+    }
+
     public func showNoteComposer() {
+        let pointerScreen = screenAtPointer()
         if noteComposerPanel == nil {
             let panel = FloatingPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 360, height: 220),
+                contentRect: NSRect(x: 0, y: 0, width: 404, height: 256),
                 allowsKeyFocus: true
             )
             panel.level = .floating
             panel.isReleasedWhenClosed = false
+            let attachment = AttachmentDraft(coordinator.photos)
+            panel.pastePicture = { [weak attachment] in attachment?.paste() ?? false }
             let view = NoteComposerView(
                 coordinator: coordinator,
                 settings: settings,
+                attachment: attachment,
+                photos: coordinator.photos,
                 onClose: { [weak self] in
                     self?.noteComposerPanel?.orderOut(nil)
                 }
@@ -81,13 +100,33 @@ public final class WindowManager {
             noteComposerPanel = panel
         }
         guard let panel = noteComposerPanel else { return }
-        if let screen = currentScreen() {
+        if let screen = pointerScreen {
             let vf = screen.visibleFrame
             let x = vf.midX - panel.frame.width / 2
             let y = vf.midY - panel.frame.height / 2 + 40
             panel.setFrameOrigin(NSPoint(x: x, y: y))
         }
         NSApplication.shared.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func showPhoto(_ picture: NoteImage) {
+        guard let screen = screenAtPointer() else { return }
+        let vf = screen.visibleFrame
+        let scale = min(1.0, vf.width*0.80/CGFloat(picture.width), (vf.height*0.85-72)/CGFloat(picture.height))
+        let w = min(vf.width-32,max(330,CGFloat(picture.width)*scale+24))
+        let h = min(vf.height-32,max(172,CGFloat(picture.height)*scale+72))
+        let rect = NSRect(x:vf.midX-w/2,y:vf.midY-h/2,width:w,height:h)
+        photoPanel?.orderOut(nil)
+        let panel = FloatingPanel(contentRect:rect,allowsKeyFocus:true)
+        panel.isMovableByWindowBackground = true
+        panel.level = .floating
+        panel.contentView = NSHostingView(rootView:PhotoViewer(image:picture) { [weak self,weak panel] in
+            panel?.orderOut(nil)
+            self?.photoPanel=nil
+        }.frame(width:w,height:h))
+        photoPanel=panel
+        NSApplication.shared.activate(ignoringOtherApps:true)
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -139,12 +178,17 @@ public final class WindowManager {
             contentRect: NSRect(origin: .zero, size: topBannerSize),
             allowsKeyFocus: false
         )
-        topBannerPanel.contentView = NSHostingView(
-            rootView: TopBannerView(coordinator: coordinator, settings: settings)
-        )
+        let banner = TopBannerView(coordinator: coordinator, settings: settings) { [weak self] height in
+            self?.fitBanner(to: height)
+        }
+        let host = NSHostingView(rootView: banner)
+        // The banner reports its own wrapped height. Keep the top edge fixed when it changes.
+        host.sizingOptions = []
+        topBannerPanel.contentView = host
     }
 
     private func wireCoordinatorCallbacks() {
+        coordinator.onOpenPhoto = { [weak self] in self?.showPhoto($0) }
         coordinator.onShowDoorBesidePet = { [weak self] side in
             self?.showDoorBesidePet(side: side)
         }
@@ -183,7 +227,10 @@ public final class WindowManager {
     }
 
     private func clampedPetOrigin(_ point: NSPoint) -> NSPoint {
-        guard let screen = currentScreen() else { return point }
+        // On startup the active screen can differ from the pet's saved display.
+        let center = NSPoint(x:point.x + petPanelSize.width / 2, y:point.y + petPanelSize.height / 2)
+        let savedScreen = petPanel == nil ? NSScreen.screens.first { $0.frame.contains(center) } : nil
+        guard let screen = savedScreen ?? currentScreen() else { return point }
         let vf = screen.visibleFrame
         let minX = vf.minX - 60
         let maxX = vf.maxX - petPanelSize.width + 60
@@ -253,16 +300,28 @@ public final class WindowManager {
         }
     }
 
+    private func fitBanner(to measuredHeight: CGFloat) {
+        guard coordinator.hasActiveTopBanner, let panel = topBannerPanel,
+              measuredHeight.isFinite, measuredHeight > 0 else { return }
+        let frame = panel.frame
+        let height = ceil(measuredHeight)
+        guard frame.height != height else { return }
+        panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height,
+                              width: frame.width, height: height), display: true)
+    }
+
     private func updateTopBannerVisibility() {
         guard coordinator.hasActiveTopBanner else {
             topBannerPanel.orderOut(nil)
             return
         }
-        if let screen = NSScreen.main ?? currentScreen() {
+        let anchor = topBannerPanel.isVisible ? topBannerPanel.screen : nil
+        if let screen = anchor ?? NSScreen.main ?? currentScreen() {
             let vf = screen.visibleFrame
-            let x = vf.midX - topBannerSize.width / 2
-            let y = vf.maxY - topBannerSize.height - 8
-            topBannerPanel.setFrameOrigin(NSPoint(x: x, y: y))
+            let width = min(topBannerSize.width, vf.width)
+            let height = topBannerPanel.frame.height
+            topBannerPanel.setFrame(NSRect(x: vf.midX - width / 2, y: vf.maxY - height - 8,
+                                           width: width, height: height), display: true)
         }
         topBannerPanel.orderFront(nil)
     }

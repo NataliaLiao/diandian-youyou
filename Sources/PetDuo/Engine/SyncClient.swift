@@ -201,6 +201,19 @@ public final class SyncClient {
         if env.type == "room_state" { env.payload?.pendingNotes?.forEach { acknowledge($0.id) } }
     }
     private func acknowledge(_ id: String) { send(SyncEnvelope(type: "note_ack", payload: SyncPayload(noteId: id))) }
+    /// Ephemeral frames cannot be retried on a new socket or after re-pairing.
+    func sendLivePhotoFrame(_ envelope: SyncEnvelope) -> Bool {
+        guard !settings.localDemoMode, !stopped,
+              let target = activeEndpoint, current(target),
+              let ws = socket, ws.state == .running,
+              let data = try? JSONEncoder().encode(envelope), data.count < 4096,
+              let text = String(data:data,encoding:.utf8) else { return false }
+        ws.send(.string(text)) { [weak self] error in
+            guard error != nil else { return }
+            Task { @MainActor [weak self] in self?.socketFailed(ws) }
+        }
+        return true
+    }
     public func send(_ envelope: SyncEnvelope) {
         guard !settings.localDemoMode, !stopped else { return }
         guard let target = activeEndpoint, current(target) else { return }
