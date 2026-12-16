@@ -6,7 +6,14 @@
 
 [下载安装包](https://github.com/NataliaLiao/diandian-youyou/releases/latest/download/PetDuo-macOS-universal.zip) · [更新记录](https://github.com/NataliaLiao/diandian-youyou/releases) · [开发和测试](Docs/Development.md)
 
-## 这一版有什么新功能
+## v1.3.1 · 图片传得更快了
+
+在双方在线、没有其他消息排队时，同一张约 22 KB 的测试图从发出到收到回执，v1.3.0 用了约 14 秒，这一版约 1.3～1.7 秒。测试使用同一台 Mac 上的两个独立客户端和默认网络服务，实际耗时会随网络变化。图片清晰度和加密方式保持不变。
+
+- **谁发图，谁更新就能提速。** 对方用 v1.3.0 图片版也能收图。两个人都想发得更快，就都更新到 v1.3.1。
+- **连续发图时会显示倒计时。** 看到「发送较频繁」时，保持纸条窗口打开，等倒计时结束会自动继续。点「停止」可以保留图片草稿。
+
+## 纸条怎么玩
 
 | 想做什么 | 怎么用 |
 | --- | --- |

@@ -18,7 +18,7 @@ cd "$ROOT_DIR"
 
 APP_NAME="点点与悠悠"
 BUNDLE_ID="com.petduo.macos"
-VERSION="${APP_VERSION:-1.3.0}"
+VERSION="${APP_VERSION:-1.3.1}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "APP_VERSION 需要三个数字，例如 1.3.0" >&2; exit 1; }
 UNIVERSAL=false
 

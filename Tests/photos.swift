@@ -10,6 +10,24 @@ final class TestVault: CredentialVault {
 
 @main
 struct PhotoTests {
+  static func checkRelayWindow() {
+    var window = RelayWindow()
+    for i in 0..<36 {
+      precondition(window.reserve(.photo, at: Double(i) * 0.01))
+    }
+    precondition(!window.reserve(.photo, at: 0.4))
+    for _ in 0..<2 { precondition(window.reserve(.ordinary, at: 0.4)) }
+    precondition(!window.reserve(.ordinary, at: 0.5))
+    for _ in 0..<2 { precondition(window.reserve(.control, at: 0.5)) }
+    precondition(!window.reserve(.control, at: 10.49))
+    precondition(window.reserve(.control, at: 10.5))
+    // The limit slides with each send. A fresh burst cannot start at the first expiry.
+    precondition(!window.reserve(.photo, at: 10.51))
+    precondition(window.reserve(.photo, at: 10.56))
+    precondition(window.delay(.photo, at: 25) == 0)
+    print("PASS sliding quota, note and receipt headroom, rolling expiry")
+  }
+
   static func sample(_ size: Int) -> Data {
     // Generated test pattern only. Do not read the user's photos or clipboard.
     let ctx = CGContext(
@@ -38,6 +56,7 @@ struct PhotoTests {
   }
 
   @MainActor static func main() async throws {
+    checkRelayWindow()
     let address = CommandLine.arguments[1]
     precondition(address.hasPrefix("http://127.0.0.1:"))
     let room = PairSettings.generateRoomCode()
@@ -110,13 +129,25 @@ struct PhotoTests {
       frames += 1
       return actual(env)
     }
+    let start = ProcessInfo.processInfo.systemUptime
     a.photos.send(picture, caption: "private caption 🐾", tag: "🍵") { delivered += 1 }
     try await wait("large photo with caption and authenticated receipt") {
       delivered == 1 && b.incomingNote?.picture == picture
     }
     precondition(
       b.incomingNote?.text == "private caption 🐾" && b.incomingNote?.tag == "🍵" && frames >= 3)
-    print("Sent frames", frames)
+    let seconds = ProcessInfo.processInfo.systemUptime - start
+    print("Sent frames", frames, "in", seconds, "s")
+    // A cold 30+ frame send previously took over 12 seconds on localhost.
+    precondition(seconds < 5, "unexpected fixed delay during first photo")
+    let sent = frames
+    a.photos.send(small, caption: "cancel before offer", tag: "📷") { delivered += 1 }
+    try await wait("immediate repeat respects receiver cooldown") {
+      if case .paused = a.photos.phase { return true }
+      return false
+    }
+    a.photos.cancel()
+    precondition(frames == sent && a.photos.phase == .idle)
     b.photos.send(small, caption: "", tag: "💕") { delivered += 1 }
     try await wait("photo without caption, reverse direction") {
       delivered == 2 && a.incomingNote?.picture == small && a.incomingNote?.text == ""
@@ -128,14 +159,38 @@ struct PhotoTests {
     b.dismissIncomingNote()
     try await wait("text queued behind an open photo") { b.incomingNote?.text == "after photo" }
     b.dismissIncomingNote()
+    a.photos.send(picture, caption: "again", tag: "📷") { delivered += 1 }
+    try await wait("busy socket pauses instead of being disconnected") {
+      if case .paused = a.photos.phase { return a.syncClient.photoDelay() > 0 }
+      return false
+    }
+    // Exercise both the two reserved note slots and the deferred send on this socket.
+    let receive = b.syncClient.onReceive!
+    var duringWait: [String] = []
+    b.syncClient.onReceive = { env in
+      receive(env)
+      if env.type == "note_send", let text = env.payload?.text {
+        duringWait.append(text)
+        b.dismissIncomingNote()
+      }
+    }
+    let notes = ["one", "two", "three"]
+    for text in notes { a.sendPaperNote(text: text, tag: "✨") }
+    try await wait("ordinary notes survive photo backpressure in order") { duringWait == notes }
+    b.syncClient.onReceive = receive
+    try await wait("second large photo resumes with authenticated receipt") {
+      delivered == 3 && b.incomingNote?.picture == picture && b.incomingNote?.text == "again"
+    }
+    precondition(a.connectionStatus == online && b.connectionStatus == online)
+    b.dismissIncomingNote()
+    let beforeCancel = frames
     a.photos.send(picture, caption: "cancel", tag: "💕") { delivered += 1 }
     try await wait("transfer initiated") {
-      if case .sending = a.photos.phase { return true }
-      return false
+      frames > beforeCancel + 1 && a.photos.phase.busy
     }
     a.photos.cancel()
     try await Task.sleep(nanoseconds: 900_000_000)
-    precondition(delivered == 2 && b.incomingNote == nil)
+    precondition(delivered == 3 && b.incomingNote == nil)
     var oldFrames = 0
     b.syncClient.onReceive = { env in
       if env.type == "note_react" {
@@ -147,12 +202,12 @@ struct PhotoTests {
     try await wait("legacy client gets only the invitation, no photo") {
       !a.photos.phase.busy && oldFrames == 1
     }
-    precondition(delivered == 2)
+    precondition(delivered == 3)
     b.stop()
     try await wait("recipient offline") { a.connectionStatus == .connected(partnerOnline: false) }
     let before = frames
     a.photos.send(small, caption: "offline", tag: "📷") { delivered += 1 }
-    precondition(frames == before && delivered == 2 && !a.photos.phase.busy)
+    precondition(frames == before && delivered == 3 && !a.photos.phase.busy)
     print("PASS offline attempt emitted no frames")
     a.sendPaperNote(text: "offline text", tag: "✨")
     try await Task.sleep(nanoseconds: 300_000_000)
@@ -166,7 +221,7 @@ struct PhotoTests {
     }
     a.settings.localDemoMode = true
     a.photos.send(small, caption: "demo", tag: "🍵") { delivered += 1 }
-    precondition(a.incomingNote?.picture == small && frames == before && delivered == 3)
+    precondition(a.incomingNote?.picture == small && frames == before && delivered == 4)
     print("PASS offline demo without network")
   }
 }

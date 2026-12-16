@@ -72,12 +72,10 @@ struct BannerTests {
             }
             let down = event(.leftMouseDown)
             let up = event(.leftMouseUp)
-            NSApp.postEvent(up, atStart:true)
+            // Dispatch both halves to this test window. Requeuing only mouse-up can
+            // change its coordinates on a locked or multi-display desktop.
             banner.sendEvent(down)
-            if let pending = NSApp.nextEvent(matching:.leftMouseUp,until:.distantPast,
-                                              inMode:.default,dequeue:true) {
-                banner.sendEvent(pending)
-            }
+            banner.sendEvent(up)
             settle(0.1)
         }
         clickToggle()
@@ -85,17 +83,27 @@ struct BannerTests {
         print("PASS expand button")
         try snap("expanded")
         let full = banner.frame
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            for child in view.subviews {
+                if let nested = scrollView(in: child) { return nested }
+            }
+            return nil
+        }
+        guard let scroll = scrollView(in: content) else { fatalError("Missing long-note scroll view") }
+        let beforeScroll = scroll.documentVisibleRect
         if let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
                                wheel1:-1600,wheel2:0,wheel3:0) {
             let point = banner.convertPoint(toScreen:NSPoint(x:200,y:120))
             event.location = CGPoint(x:point.x,y:NSScreen.screens[0].frame.maxY-point.y)
             if let wheel = NSEvent(cgEvent:event) {
                 // Send only to this test's view, never post a global wheel event.
-                content.hitTest(content.convert(NSPoint(x:200,y:120),from:nil))?.scrollWheel(with:wheel)
+                scroll.scrollWheel(with:wheel)
             }
         }
         settle(0.3)
         try snap("scrolled")
+        precondition(scroll.documentVisibleRect != beforeScroll, "Long note did not scroll")
         receive("别着急，慢慢看。")
         try snap("queued")
         precondition(coordinator.incomingNote?.id == id && coordinator.pendingNoteCount == 1)

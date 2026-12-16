@@ -26,7 +26,7 @@ npm ci --prefix server/cloudflare-worker
 | 脚本 | 检查内容 |
 | --- | --- |
 | `test.sh` | 菜单栏、隐藏与恢复、长文字展开与收起、排队、模拟粘贴与预览、安装校验和失败回滚 |
-| `test-sync.sh` | Worker 类型检查和单元测试、双端同步、照片转码、双向传图、取消、离线与旧版兼容 |
+| `test-sync.sh` | Worker 类型检查和单元测试、双端同步、照片转码、双向传图、首张耗时、连发等待与续传、文字排队、取消、离线与旧版兼容 |
 | `test-short-pairing.sh` | 四位码邀请、确认和设备迁移 |
 
 如需生成界面示例，先创建空目录，再将环境变量 `PETDUO_TEST_OUTPUT` 设置为该目录的绝对路径。测试只使用内置素材和示例文字。
@@ -35,12 +35,13 @@ npm ci --prefix server/cloudflare-worker
 
 - [图片处理](../Sources/PetDuo/Models/NoteImage.swift)会检查文件和像素尺寸、应用旋转信息、绘制到白色背景并压缩为 JPEG。
 - [图片传输](../Sources/PetDuo/Engine/PhotoTransfer.swift)复用已有的实时 `note_react` 消息。双方先交换临时公钥，只有兼容的客户端回应后才发送内容。接收方校验、解码并展示图片后返回送达回执。中继仍参与身份认证和密钥转发。
+- 提速由发送端控制，兼容 v1.3.0 图片版。首次发送时，相邻分片最少间隔 10 毫秒，图片质量、分片大小及加密方式保持不变。[客户端](../Sources/PetDuo/Engine/SyncClient.swift)按每条连接最近 10.5 秒的发送量调度，给中继每 10 秒 40 条的限制留出余量。图片使用前 36 个名额，普通消息可以用到第 38 个，最后两个留给传输控制和回执。连续发图时显示预计等待秒数，等待期间可以停止。测试耗时从调用发送到收到回执，使用本机中继时不包含公网延迟。
 - [长纸条](../Sources/PetDuo/Windows/TopBannerView.swift)按实际排版高度决定是否展开。[窗口管理](../Sources/PetDuo/Windows/WindowManager.swift)负责保持横幅顶边位置和选择写纸条、看大图所用的屏幕。
 
 ## 打包和发布
 
 ```bash
-APP_VERSION=1.3.0 ./scripts/build-app.sh --universal
+APP_VERSION=1.3.1 ./scripts/build-app.sh --universal
 (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 ```
 
