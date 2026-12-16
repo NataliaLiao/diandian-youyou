@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Public releases: only macOS built-in tools are needed; no GitHub login or token.
-REPO="tomato-tmd/diandian-youyou"
+REPO="NataliaLiao/diandian-youyou"
 APP_NAME="点点与悠悠"
 ASSET_NAME="PetDuo-macOS-universal.zip"
 CONFIG_DIR="${PETDUO_CONFIG_DIR:-$HOME/.config/petduo}"

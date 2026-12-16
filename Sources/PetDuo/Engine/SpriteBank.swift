@@ -53,9 +53,11 @@ public final class SpriteBank {
             }
         }
         // 3. SwiftPM `swift run` development mode: Bundle.module
+        #if SWIFT_PACKAGE
         if let moduleURL = Bundle.module.url(forResource: "manifest", withExtension: "json", subdirectory: "Sprites") {
             return moduleURL.deletingLastPathComponent()
         }
+        #endif
         return nil
     }
 

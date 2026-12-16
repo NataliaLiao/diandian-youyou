@@ -18,12 +18,9 @@ cd "$ROOT_DIR"
 
 APP_NAME="点点与悠悠"
 BUNDLE_ID="com.petduo.macos"
-VERSION="${APP_VERSION:-1.0.0}"
+VERSION="${APP_VERSION:-1.3.0}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "APP_VERSION 需要三个数字，例如 1.3.0" >&2; exit 1; }
 UNIVERSAL=false
-SWIFT_OPTIONS=()
-if [[ "${PETDUO_DISABLE_SWIFT_SANDBOX:-0}" == 1 ]]; then
-  SWIFT_OPTIONS+=(--disable-sandbox)
-fi
 
 for arg in "$@"; do
   if [[ "$arg" == "--universal" ]]; then
@@ -32,19 +29,27 @@ for arg in "$@"; do
 done
 
 echo "🐾 [1/5] 正在编译原生 macOS Swift 客户端..."
+# Compile against the resources inside the app. SwiftPM's generated accessor
+# contains the developer's absolute build path and is unnecessary for distribution.
+BUILD_DIR="$ROOT_DIR/.build/standalone"
+mkdir -p "$BUILD_DIR"
+compile_app() {
+  local arch="$1"
+  swiftc -j 4 -module-name PetDuo -swift-version 5 -parse-as-library \
+    -O -whole-module-optimization -target "$arch-apple-macosx13.0" \
+    -file-prefix-map "$ROOT_DIR"=. -debug-prefix-map "$ROOT_DIR"=. \
+    Sources/PetDuo/PetDuoApp.swift Sources/PetDuo/{Engine,Models,Windows}/*.swift \
+    -o "$BUILD_DIR/PetDuo-$arch"
+}
 if [[ "$UNIVERSAL" == "true" ]]; then
-  # Build each architecture separately: also works with Command Line Tools only.
-  swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --arch arm64
-  ARM_BIN="$(swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --arch arm64 --show-bin-path)/PetDuo"
-  swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --arch x86_64
-  INTEL_BIN="$(swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --arch x86_64 --show-bin-path)/PetDuo"
-  mkdir -p "$ROOT_DIR/.build/universal-release"
-  BIN_PATH="$ROOT_DIR/.build/universal-release/PetDuo"
-  lipo -create "$ARM_BIN" "$INTEL_BIN" -output "$BIN_PATH"
+  compile_app arm64
+  compile_app x86_64
+  BIN_PATH="$BUILD_DIR/PetDuo"
+  lipo -create "$BUILD_DIR/PetDuo-arm64" "$BUILD_DIR/PetDuo-x86_64" -output "$BIN_PATH"
   lipo "$BIN_PATH" -verify_arch arm64 x86_64
 else
-  swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release
-  BIN_PATH="$(swift build ${SWIFT_OPTIONS[@]+"${SWIFT_OPTIONS[@]}"} -c release --show-bin-path)/PetDuo"
+  compile_app "$(uname -m)"
+  BIN_PATH="$BUILD_DIR/PetDuo-$(uname -m)"
 fi
 
 if [[ ! -f "$BIN_PATH" ]]; then
@@ -105,6 +110,8 @@ cat << PLIST > "$CONTENTS_DIR/Info.plist"
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
+  <string>${VERSION}</string>
+  <key>PetDuoPhotoVersion</key>
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
@@ -153,7 +160,7 @@ rm -rf "$STAGE_DIR"
 ZIP_NAME="PetDuo-macOS-$(uname -m).zip"
 if [[ "$UNIVERSAL" == "true" ]]; then ZIP_NAME="PetDuo-macOS-universal.zip"; fi
 rm -f "$DIST_DIR/$ZIP_NAME"
-ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$DIST_DIR/$ZIP_NAME"
+ditto -c -k --norsrc --keepParent "$APP_DIR" "$DIST_DIR/$ZIP_NAME"
 cp "$ROOT_DIR/scripts/install.sh" "$DIST_DIR/install.sh"
 (
   cd "$DIST_DIR"

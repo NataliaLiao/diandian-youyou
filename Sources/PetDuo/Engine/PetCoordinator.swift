@@ -6,6 +6,11 @@ import Foundation
 public final class PetCoordinator: ObservableObject {
     public let settings: PairSettings
     public let syncClient: SyncClient
+    let photos: PhotoTransfer
+    var onOpenPhoto: ((NoteImage) -> Void)?
+    @Published private var waitingNotes: [PaperNote] = []
+    @Published private(set) var readingNoteID: String?
+    var pendingNoteCount: Int { waitingNotes.count }
 
     // Connection & sync status
     @Published public var connectionStatus: ConnectionStatus = .localDemo
@@ -66,6 +71,7 @@ public final class PetCoordinator: ObservableObject {
     public init(settings: PairSettings) {
         self.settings = settings
         self.syncClient = SyncClient(settings: settings)
+        self.photos = PhotoTransfer(settings: settings)
         wireSyncClient()
     }
 
@@ -93,7 +99,14 @@ public final class PetCoordinator: ObservableObject {
     // MARK: - Sync Wiring
 
     private func wireSyncClient() {
+        photos.emit = { [weak self] in self?.syncClient.sendLivePhotoFrame($0) ?? false }
+        photos.present = { [weak self] note in
+            guard let self else { return }
+            self.presentIncomingNote(note)
+            self.playMyAction(.happy, mood:.happy, bubble:"收到图片啦 📷", durationMs:2200)
+        }
         syncClient.onStatusChange = { [weak self] status in
+            self?.photos.update(status)
             self?.connectionStatus = status
         }
 
@@ -103,6 +116,7 @@ public final class PetCoordinator: ObservableObject {
     }
 
     private func handleIncomingSync(_ env: SyncEnvelope) {
+        if photos.receive(env) { return }
         switch env.type {
         case "room_state":
             if let notes = env.payload?.pendingNotes, let latest = notes.last {
@@ -364,8 +378,7 @@ public final class PetCoordinator: ObservableObject {
     /// 收到纸条后的三种轻量反应：抱抱回去 🫂 / 收到啦 ✨ / 回一张
     public func reactToIncomingNote(hugBack: Bool) {
         guard let note = incomingNote else { return }
-        incomingNote = nil
-        notifyTopBanner()
+        dismissIncomingNote()
 
         let reactionText = hugBack ? "抱抱回去 🫂" : "收到啦 ✨"
         syncClient.send(SyncEnvelope(
@@ -391,13 +404,18 @@ public final class PetCoordinator: ObservableObject {
     }
 
     public func replyToIncomingNote() {
-        incomingNote = nil
-        notifyTopBanner()
+        dismissIncomingNote()
         onOpenNoteComposer?()
     }
 
+    func toggleNoteReading(_ id: String) {
+        guard incomingNote?.id == id else { return }
+        readingNoteID = readingNoteID == id ? nil : id
+    }
+
     public func dismissIncomingNote() {
-        incomingNote = nil
+        readingNoteID = nil
+        incomingNote = waitingNotes.isEmpty ? nil : waitingNotes.removeFirst()
         notifyTopBanner()
     }
 
@@ -666,6 +684,13 @@ public final class PetCoordinator: ObservableObject {
     // MARK: - Helpers
 
     private func presentIncomingNote(_ note: PaperNote) {
+        if let current = incomingNote,
+           current.id == readingNoteID || note.picture != nil || current.picture != nil || !waitingNotes.isEmpty {
+            guard current.id != note.id, !waitingNotes.contains(where: { $0.id == note.id }) else { return }
+            if waitingNotes.count >= 10 { waitingNotes.removeFirst() }
+            waitingNotes.append(note)
+            return
+        }
         incomingNote = note
         notifyTopBanner()
     }

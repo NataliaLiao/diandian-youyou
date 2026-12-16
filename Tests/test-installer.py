@@ -28,6 +28,8 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("GITHUB_TOKEN", None)
         for key in ("PETDUO_APP_DIR", "PETDUO_CONFIG_DIR", "PETDUO_BIN_DIR"):
             self.env.pop(key, None)
+        # Never let an app in /Applications take precedence over our fixture.
+        self.env["PETDUO_APP_DIR"] = str(self.home / "Applications")
         self.command("gh", "#!/bin/bash\necho 'Installer must not require gh' >&2\nexit 99\n")
         self.command("curl", '''#!/bin/bash
 set -e
@@ -44,9 +46,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 case "$url" in
-  https://github.com/tomato-tmd/diandian-youyou/releases/latest)
-    printf '%s' "${LATEST_URL:-https://github.com/tomato-tmd/diandian-youyou/releases/tag/v1.0.0}" ;;
-  https://github.com/tomato-tmd/diandian-youyou/releases/download/v1.0.0/*)
+  https://github.com/NataliaLiao/diandian-youyou/releases/latest)
+    printf '%s' "${LATEST_URL:-https://github.com/NataliaLiao/diandian-youyou/releases/tag/v1.0.0}" ;;
+  https://github.com/NataliaLiao/diandian-youyou/releases/download/v1.0.0/*)
     cp "$FIXTURE/${url##*/}" "$dest" ;;
   *) exit 92;;
 esac
@@ -156,7 +158,7 @@ exec /bin/mv "$@"
         self.assertTrue((self.destination / "old-marker").exists())
 
     def test_invalid_release_tag_is_rejected(self):
-        self.env["LATEST_URL"] = "https://github.com/tomato-tmd/diandian-youyou/releases/tag/main"
+        self.env["LATEST_URL"] = "https://github.com/NataliaLiao/diandian-youyou/releases/tag/main"
         self.run_installer(success=False)
         self.assertFalse(self.destination.exists())
 
