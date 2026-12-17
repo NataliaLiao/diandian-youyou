@@ -2,6 +2,32 @@ import AppKit
 import Foundation
 import Network
 
+/// Both relays allow 40 messages per socket per 10 s. Count a sliding window,
+/// including text and acknowledgements, with a small margin for network jitter.
+struct RelayWindow {
+    enum Traffic: Int {
+        case photo = 36       // Keep four slots for notes and control messages.
+        case ordinary = 38    // Keep two slots for a simultaneous incoming image.
+        case control = 40
+    }
+
+    private static let interval: TimeInterval = 10.5
+    private var sent: [TimeInterval] = []
+
+    func delay(_ traffic: Traffic, at now: TimeInterval) -> TimeInterval {
+        let i = sent.count - traffic.rawValue
+        guard i >= 0 else { return 0 }
+        return max(0, sent[i] + Self.interval - now)
+    }
+
+    mutating func reserve(_ traffic: Traffic, at now: TimeInterval) -> Bool {
+        guard delay(traffic, at: now) == 0 else { return false }
+        if sent.count == Traffic.control.rawValue { sent.removeFirst() }
+        sent.append(now)
+        return true
+    }
+}
+
 @MainActor
 public final class SyncClient {
     public var onStatusChange: ((ConnectionStatus) -> Void)?
@@ -20,6 +46,8 @@ public final class SyncClient {
     private var stopped = true
     private var retry = 0
     private var pending: [SyncEnvelope] = []
+    private var relayWindow = RelayWindow()
+    private var drainTask: Task<Void, Never>?
 
     public init(settings: PairSettings) {
         self.settings = settings
@@ -195,12 +223,23 @@ public final class SyncClient {
             onStatusChange?(.connected(partnerOnline: env.payload?.partnerOnline ?? false))
             if let name = env.payload?.partnerName, !name.isEmpty { settings.partnerName = name }
         }
-        if env.type == "room_state" { let queued = pending; pending.removeAll(); queued.forEach(send) }
+        if env.type == "room_state" { drainPending() }
         onReceive?(env)
         if env.type == "note_send", let id = env.payload?.noteId { acknowledge(id) }
         if env.type == "room_state" { env.payload?.pendingNotes?.forEach { acknowledge($0.id) } }
     }
     private func acknowledge(_ id: String) { send(SyncEnvelope(type: "note_ack", payload: SyncPayload(noteId: id))) }
+    func photoDelay() -> TimeInterval {
+        relayWindow.delay(.photo, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func write(_ text: String, on ws: URLSessionWebSocketTask) {
+        ws.send(.string(text)) { [weak self] error in
+            guard error != nil else { return }
+            Task { @MainActor [weak self] in self?.socketFailed(ws) }
+        }
+    }
+
     /// Ephemeral frames cannot be retried on a new socket or after re-pairing.
     func sendLivePhotoFrame(_ envelope: SyncEnvelope) -> Bool {
         guard !settings.localDemoMode, !stopped,
@@ -208,22 +247,43 @@ public final class SyncClient {
               let ws = socket, ws.state == .running,
               let data = try? JSONEncoder().encode(envelope), data.count < 4096,
               let text = String(data:data,encoding:.utf8) else { return false }
-        ws.send(.string(text)) { [weak self] error in
-            guard error != nil else { return }
-            Task { @MainActor [weak self] in self?.socketFailed(ws) }
-        }
+        guard relayWindow.reserve(.control, at: ProcessInfo.processInfo.systemUptime) else { return false }
+        write(text, on: ws)
         return true
     }
     public func send(_ envelope: SyncEnvelope) {
         guard !settings.localDemoMode, !stopped else { return }
         guard let target = activeEndpoint, current(target) else { return }
-        guard let ws = socket, ws.state == .running else {
-            if pending.count < 20 { pending.append(envelope) }; return
-        }
-        guard let data = try? JSONEncoder().encode(envelope), let text = String(data: data, encoding: .utf8) else { return }
-        ws.send(.string(text)) { [weak self] error in
-            guard error != nil else { return }
-            Task { @MainActor [weak self] in self?.socketFailed(ws) }
+        // A live socket can now be temporarily backlogged. Don't apply the
+        // disconnected queue's limit to text notes or acknowledgements in flight.
+        let liveNote = socket?.state == .running &&
+            (envelope.type == "note_send" || envelope.type == "note_ack")
+        guard liveNote || pending.count < 20 else { return }
+        pending.append(envelope)
+        drainPending()
+    }
+
+    private func drainPending() {
+        guard drainTask == nil, !settings.localDemoMode, !stopped,
+              let target = activeEndpoint, current(target),
+              let ws = socket, ws.state == .running else { return }
+        while let envelope = pending.first {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard relayWindow.reserve(.ordinary, at: now) else {
+                let delay = relayWindow.delay(.ordinary, at: now)
+                drainTask = Task { [weak self] in
+                    do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+                    catch { return }
+                    guard let self, self.socket === ws, !Task.isCancelled else { return }
+                    self.drainTask = nil
+                    self.drainPending()
+                }
+                return
+            }
+            pending.removeFirst()
+            guard let data = try? JSONEncoder().encode(envelope),
+                  let text = String(data: data, encoding: .utf8) else { continue }
+            write(text, on: ws)
         }
     }
     private func socketFailed(_ ws: URLSessionWebSocketTask) {
@@ -242,6 +302,8 @@ public final class SyncClient {
     }
     private func teardown() {
         generation = UUID()
+        drainTask?.cancel(); drainTask = nil
+        relayWindow = RelayWindow()
         connectionTask?.cancel(); connectionTask = nil
         receiveTask?.cancel(); receiveTask = nil
         heartbeatTask?.cancel(); heartbeatTask = nil

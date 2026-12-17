@@ -84,6 +84,15 @@ struct PhotoUITest {
     try render(panel, "offline")
     coordinator.connectionStatus = .connected(partnerOnline: true)
     try render(panel, "paired")
+    photos.update(.connected(partnerOnline: true))
+    photos.relayDelay = { 10.5 }
+    photos.emit = { _ in fatalError("paused transfer sent a packet") }
+    photos.send(photo, caption: "", tag: "📷") { fatalError("unexpected delivery") }
+    try render(panel, "waiting")
+    guard case .paused = photos.phase else { fatalError("missing countdown") }
+    photos.cancel()
+    precondition(photos.phase == .idle && draft.image == photo)
+    print("PASS waiting can be stopped without losing the draft")
     let viewer = FloatingPanel(
       contentRect: .init(x: 0, y: 0, width: 330, height: 328), allowsKeyFocus: true)
     viewer.alphaValue = 0
