@@ -120,8 +120,10 @@ public final class PetCoordinator: ObservableObject {
         if photos.receive(env) { return }
         switch env.type {
         case "room_state":
-            if let notes = env.payload?.pendingNotes, let latest = notes.last {
-                presentIncomingNote(latest)
+            // Deliver every offline note in order. presentIncomingNote deduplicates
+            // against a note that already arrived over the live socket.
+            if let notes = env.payload?.pendingNotes {
+                for note in notes { presentIncomingNote(note) }
             }
             if let visitor = env.payload?.visitorPet {
                 if visitor == settings.myPet {
@@ -685,9 +687,14 @@ public final class PetCoordinator: ObservableObject {
     // MARK: - Helpers
 
     private func presentIncomingNote(_ note: PaperNote) {
-        if let current = incomingNote,
-           current.id == readingNoteID || note.picture != nil || current.picture != nil || !waitingNotes.isEmpty {
-            guard current.id != note.id, !waitingNotes.contains(where: { $0.id == note.id }) else { return }
+        // The same note can arrive both as a live "note_send" and inside room_state.
+        if incomingNote?.id == note.id { return }
+        guard !waitingNotes.contains(where: { $0.id == note.id }) else { return }
+
+        if incomingNote != nil {
+            // A banner is already on screen (compact or expanded). Queue every later
+            // arrival in order instead of replacing the unread note. The queue keeps
+            // at most 10 waiting notes; the oldest one is dropped first.
             if waitingNotes.count >= 10 { waitingNotes.removeFirst() }
             waitingNotes.append(note)
             return

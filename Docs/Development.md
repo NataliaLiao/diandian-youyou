@@ -41,7 +41,7 @@ npm ci --prefix server/cloudflare-worker
 ## 打包和发布
 
 ```bash
-APP_VERSION=1.3.1 ./scripts/build-app.sh --universal
+APP_VERSION=1.3.2 ./scripts/build-app.sh --universal
 (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 ```
 

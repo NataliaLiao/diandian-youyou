@@ -46,11 +46,14 @@ struct BannerTests {
         receive("你改改")
         try snap("short")
         let small = banner.frame
+        coordinator.dismissIncomingNote()
         receive(sample)
         try snap("medium")
         let medium = banner.frame
+        coordinator.dismissIncomingNote()
         receive("午饭想吃什么？\n🐾 小猫说今天吃鱼。")
         try snap("breaks")
+        coordinator.dismissIncomingNote()
         receive("""
         刚才下楼买咖啡，在窗台上看见一只和悠悠长得一模一样的小猫。我跟它打了个招呼，它就把爪子贴在玻璃上了 🐾
         店员说它每天下午四点准时来等人，比我下班还准时。
@@ -123,6 +126,19 @@ struct BannerTests {
         try snap("next")
         precondition(coordinator.incomingNote?.text == "别着急，慢慢看。" && coordinator.readingNoteID == nil)
         coordinator.dismissIncomingNote()
+        // Rapid compact notes must wait in order instead of overwriting each other.
+        receive("第一条")
+        receive("第二条")
+        receive("第三条")
+        precondition(coordinator.incomingNote?.text == "第一条", "first compact note stays on screen")
+        precondition(coordinator.pendingNoteCount == 2, "later compact notes queue in arrival order")
+        coordinator.dismissIncomingNote()
+        precondition(coordinator.incomingNote?.text == "第二条", "dismiss reveals the next queued note")
+        coordinator.dismissIncomingNote()
+        precondition(coordinator.incomingNote?.text == "第三条")
+        coordinator.dismissIncomingNote()
+        precondition(coordinator.incomingNote == nil && coordinator.pendingNoteCount == 0)
+        print("PASS compact note queue keeps every arrival in order")
         let data = try Data(contentsOf:URL(fileURLWithPath:"Sources/PetDuo/Resources/Sprites/cat_idle_1.png"))
         let photo = try NoteImage.prepare(data)
         coordinator.photos.send(photo,caption:String(long.prefix(168)),tag:"🐾") {}
