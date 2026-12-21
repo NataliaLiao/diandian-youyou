@@ -117,7 +117,8 @@ struct PhotoTests {
     try await wait("ordinary note delivered") {
       b.incomingNote?.text == "ordinary" && b.incomingNote?.picture == nil
     }
-    b.dismissIncomingNote()
+    // Keep the text open. Delivery can be confirmed before the photo is visible.
+    let openNoteID = b.incomingNote?.id
     var frames = 0
     let actual = a.photos.emit!
     a.photos.emit = { env in
@@ -131,12 +132,16 @@ struct PhotoTests {
     }
     let start = ProcessInfo.processInfo.systemUptime
     a.photos.send(picture, caption: "private caption 🐾", tag: "🍵") { delivered += 1 }
-    try await wait("large photo with caption and authenticated receipt") {
-      delivered == 1 && b.incomingNote?.picture == picture
+    try await wait("photo receipt while a text note is still open") {
+      delivered == 1 && b.pendingNoteCount == 1
     }
+    let seconds = ProcessInfo.processInfo.systemUptime - start
+    precondition(b.incomingNote?.id == openNoteID && b.incomingNote?.text == "ordinary")
+    b.dismissIncomingNote()
+    precondition(b.pendingNoteCount == 0 && b.incomingNote?.picture == picture)
     precondition(
       b.incomingNote?.text == "private caption 🐾" && b.incomingNote?.tag == "🍵" && frames >= 3)
-    let seconds = ProcessInfo.processInfo.systemUptime - start
+    print("PASS queued photo and caption appear after dismissing the text")
     print("Sent frames", frames, "in", seconds, "s")
     // A cold 30+ frame send previously took over 12 seconds on localhost.
     precondition(seconds < 5, "unexpected fixed delay during first photo")

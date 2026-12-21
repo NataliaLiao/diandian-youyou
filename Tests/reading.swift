@@ -4,6 +4,18 @@ import SwiftUI
 @main
 struct BannerTests {
     @MainActor static func main() throws {
+        // Simulate an external display on the left and another above the main display.
+        let frames = [
+            NSRect(x: 0, y: 0, width: 1440, height: 900),
+            NSRect(x: -1920, y: 0, width: 1920, height: 1080),
+            NSRect(x: 0, y: 900, width: 1280, height: 800)
+        ]
+        for (x, y, expected) in [(720, 450, 0), (-15, 1079, 1), (12, 1699, 2), (0, 460, 0)] {
+            precondition(WindowManager.displayIndex(at: NSPoint(x: x, y: y), in: frames) == expected)
+        }
+        precondition(WindowManager.displayIndex(at: NSPoint(x: 1400, y: 1500), in: frames) == nil)
+        precondition(WindowManager.displayIndex(at: .zero, in: []) == nil)
+        print("PASS pointer display selection, menu bar, negative coordinates, gaps and missing screens")
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApp.finishLaunching()
         let suite = "petduo.tests.reading." + UUID().uuidString

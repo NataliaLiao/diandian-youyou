@@ -62,10 +62,21 @@ public final class WindowManager {
         settings.savePetOrigin(origin)
     }
 
+    // Use full display frames here so the menu bar also selects its own screen.
+    static func displayIndex(at point: NSPoint, in frames: [NSRect]) -> Int? {
+        frames.firstIndex { NSMouseInRect(point, $0, false) }
+    }
+
+    private func screenAtPointer() -> NSScreen? {
+        let screens = NSScreen.screens
+        guard let i = Self.displayIndex(at: NSEvent.mouseLocation, in: screens.map(\.frame)) else {
+            return currentScreen()
+        }
+        return screens[i]
+    }
+
     public func showNoteComposer() {
-        // Include the menu bar when choosing a display, even when reusing the panel.
-        let pointer = NSEvent.mouseLocation
-        let pointerScreen = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
+        let pointerScreen = screenAtPointer()
         if noteComposerPanel == nil {
             let panel = FloatingPanel(
                 contentRect: NSRect(x: 0, y: 0, width: 404, height: 256),
@@ -89,7 +100,7 @@ public final class WindowManager {
             noteComposerPanel = panel
         }
         guard let panel = noteComposerPanel else { return }
-        if let screen = pointerScreen ?? currentScreen() {
+        if let screen = pointerScreen {
             let vf = screen.visibleFrame
             let x = vf.midX - panel.frame.width / 2
             let y = vf.midY - panel.frame.height / 2 + 40
@@ -100,8 +111,7 @@ public final class WindowManager {
     }
 
     func showPhoto(_ picture: NoteImage) {
-        let pointer = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? currentScreen() else { return }
+        guard let screen = screenAtPointer() else { return }
         let vf = screen.visibleFrame
         let scale = min(1.0, vf.width*0.80/CGFloat(picture.width), (vf.height*0.85-72)/CGFloat(picture.height))
         let w = min(vf.width-32,max(330,CGFloat(picture.width)*scale+24))
